@@ -23,11 +23,62 @@ function ssCredsCached(){ const s=staffSession(); if(!s)return null;
   if(!_staffPw){ try{ const saved=savedStaffCred(); if(saved&&saved.u===s.username&&saved.pw)_staffPw=saved.pw; }catch(e){} }
   if(!_staffPw)return null; return {p_user:s.username,p_pass:_staffPw}; }
 
+/* ---- safe server calls -----------------------------------------------------------
+   Every tally tap and every saved sale carries a one-time id (p_op). If the reply is lost
+   on a weak signal we send the SAME id again and the server refuses to count it twice.
+   Until the server supports ids (older database) we never auto-resend. */
+let _ssOpOk=null;
+function ssOpId(){ try{ const a=new Uint8Array(12); crypto.getRandomValues(a); return Array.from(a,b=>b.toString(16).padStart(2,'0')).join(''); }catch(e){ return 'op'+Date.now()+Math.random().toString(36).slice(2); } }
+async function ssPost(fn,args,ms){
+  const {base,key}=sbBase(); if(!base||!key)return {status:0};
+  const ac=new AbortController(), t=setTimeout(()=>ac.abort(), ms||9000);
+  try{ const r=await fetch(base+'/rest/v1/rpc/'+fn,{method:'POST',signal:ac.signal,headers:{apikey:key,Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify(args||{})});
+    let j=null; try{ j=await r.json(); }catch(e){} return {status:r.status,json:j};
+  }catch(e){ return {status:0}; } finally{ clearTimeout(t); }
+}
+async function ssCall(fn,args,op,tries){
+  tries=tries||3;
+  for(let i=0;i<tries;i++){
+    const withOp=!!op && _ssOpOk!==false;
+    const r=await ssPost(fn, withOp?Object.assign({p_op:op},args):args, 9000);
+    if(r.status>=200&&r.status<300){ if(withOp)_ssOpOk=true; return r.json; }
+    if(r.status===404&&withOp){ _ssOpOk=false; i--; continue; }   // database not upgraded yet: plain call
+    if(!withOp)return null;                                        // cannot prove it didn't save: never resend
+    await new Promise(res=>setTimeout(res,600*(i+1)));
+  }
+  return null;
+}
+/* Photo upload built for a busy table: shrink on the phone first (about 10x smaller),
+   then send with a time limit and automatic re-tries to the SAME file name. */
+async function ssUploadPhoto(file){
+  const {base,key}=sbBase(); if(!base||!key)return null;
+  let f=file; try{ f=await compressImage(file,1280,0.72); }catch(e){}
+  const path=Date.now()+'-'+Math.random().toString(36).slice(2,8)+'.jpg';
+  for(let i=0;i<3;i++){
+    const ac=new AbortController(), t=setTimeout(()=>ac.abort(), 20000+i*10000);
+    try{ const r=await fetch(base+'/storage/v1/object/show-media/'+path,{method:'POST',signal:ac.signal,headers:{apikey:key,Authorization:'Bearer '+key,'Content-Type':f.type||'image/jpeg','x-upsert':'true'},body:f});
+      if(r.ok)return {path:path,url:base+'/storage/v1/object/public/show-media/'+path};
+    }catch(e){} finally{ clearTimeout(t); }
+    await new Promise(res=>setTimeout(res,500*(i+1)));
+  }
+  return null;
+}
+/* Pick/take the sale photo: the picture shows instantly and uploads in the background. */
+function ssStartPhoto(f){
+  const tok={}; _ss.photoTok=tok;
+  let local=''; try{ local=URL.createObjectURL(f); }catch(e){}
+  _ss.photo={url:local,local:true,file:f}; ssPhotoPaint();
+  _ss.photoUp=ssUploadPhoto(f).then(up=>{
+    if(_ss.photoTok!==tok)return null;
+    if(up)_ss.photo=up; else { _ss.photo={url:local,local:true,failed:true,file:f}; toast('Photo did not upload. Tap Retry.'); }
+    ssPhotoPaint(); return up; });
+}
+
 function openShowStats(){
   if(!staffSession()){ openLogin(); return; }
   if(_ss.poll){ clearInterval(_ss.poll); _ss.poll=null; }
   ssHoldStop();
-  if(_ss.winUp){ window.removeEventListener('pointerup',_ss.winUp); window.removeEventListener('pointercancel',_ss.winUp); _ss.winUp=null; }
+  if(_ss.winUp){ window.removeEventListener('pointerup',_ss.winUp); window.removeEventListener('pointercancel',_ss.winUp); _ss.winUp=null; } if(_ss.winMove){ window.removeEventListener('pointermove',_ss.winMove); _ss.winMove=null; }
   const ex=document.querySelector('.ssmodal'); if(ex)ex.remove();
   const w=document.createElement('div'); w.className='scanmodal pagewrap ssmodal'; document.body.appendChild(w);
   w.innerHTML='<div class="card pagecard">'+pageHead('Show stats','ss_x')+'<div id="ss_body"><div class="muted">Loading…</div></div></div>';
@@ -35,7 +86,7 @@ function openShowStats(){
   ssWireTallies(w);
   ssNoPull(w);
   const close=()=>{ if(_ss.poll){ clearInterval(_ss.poll); _ss.poll=null; } ssHoldStop();
-    if(_ss.winUp){ window.removeEventListener('pointerup',_ss.winUp); window.removeEventListener('pointercancel',_ss.winUp); _ss.winUp=null; }
+    if(_ss.winUp){ window.removeEventListener('pointerup',_ss.winUp); window.removeEventListener('pointercancel',_ss.winUp); _ss.winUp=null; } if(_ss.winMove){ window.removeEventListener('pointermove',_ss.winMove); _ss.winMove=null; }
     _ss.wrap=null; w.remove(); };
   w.querySelector('#ss_x').onclick=close;
   ssRefresh();
@@ -275,7 +326,7 @@ function ssPaintSales(box, d){
   inner+='<div class="ss-lbl">Direction</div><div class="ss-chips">'+
     '<button class="ss-chip ss-add'+(_ss.sel.dir===1?' on':'')+'" data-dir="1">+ Add (money in)</button>'+
     '<button class="ss-chip ss-sub'+(_ss.sel.dir===-1?' on':'')+'" data-dir="-1">− Subtract (money out)</button></div>'+
-    '<div class="row" style="gap:8px"><button class="ghost" id="ssc_photo" style="flex:2">'+svgIcon('camera')+(_ss.photo?' ✓ Photo ready — tap to retake':' Take photo (required)')+'</button>'+
+    '<div class="row" style="gap:8px"><button class="ghost" id="ssc_photo" style="flex:2">'+svgIcon('camera')+(_ss.photo?' ✓ Photo taken — tap to retake':' Take photo (required)')+'</button>'+
     '<button class="ghost" id="ssc_pick" style="flex:1">'+svgIcon('image')+' Gallery</button></div>'+
     '<div id="ssc_prev">'+ssPhotoPrevHtml()+'</div>'+
     '<div class="row" style="margin-top:10px"><button class="gold" id="ssc_save" style="flex:1">Save sale</button></div>';
@@ -314,12 +365,11 @@ function ssPaintSales(box, d){
   // photo flow updates ONLY the photo button + preview — it never repaints the form,
   // so typed amounts and selected chips physically cannot be cleared by it
   const pickPhoto=(useCamera)=>{ const inp=document.createElement('input'); inp.type='file'; inp.accept='image/*'; if(useCamera)inp.capture='environment';
-    inp.onchange=async()=>{ const f=inp.files[0]; if(!f)return; toast('Uploading photo…'); const up=await uploadMedia(f);
-      if(!up){ toast('Photo upload failed — try again.'); return; }
-      _ss.photo=up; ssPhotoPaint(); };
+    inp.onchange=()=>{ const f=inp.files[0]; if(!f)return; ssStartPhoto(f); };
     inp.click(); };
   box.querySelector('#ssc_photo').onclick=()=>pickPhoto(true);
   box.querySelector('#ssc_pick').onclick=()=>pickPhoto(false);
+  ssPhotoPaint();   // wires Remove / Retry under the photo after every repaint
   ssPhotoPaint();
 
   box.querySelector('#ssc_save').onclick=async()=>{
@@ -350,36 +400,50 @@ function ssPaintSales(box, d){
       }
     }
     if(!_ss.photo){ toast('Take a photo of what was sold or bought.'); return; }
-    _ss.busy=true; const btn=box.querySelector('#ssc_save'); btn.disabled=true; btn.textContent='Saving…';
-    const c=await ssCreds(); if(!c){ _ss.busy=false; btn.disabled=false; btn.textContent='Save sale'; return; }
+    _ss.busy=true; const btn=box.querySelector('#ssc_save'); btn.disabled=true;
+    const unlock=()=>{ _ss.busy=false; btn.disabled=false; btn.textContent='Save sale'; };
+    if(_ss.photo.failed){ unlock(); toast('The photo did not upload. Tap Retry under the photo.'); return; }
+    if(_ss.photo.local){ btn.textContent='Finishing photo…'; try{ await _ss.photoUp; }catch(e){}
+      if(!_ss.photo||_ss.photo.local){ unlock(); if(_ss.photo)toast('The photo did not upload. Tap Retry under the photo.'); return; } }
+    btn.textContent='Saving…';
+    const c=await ssCreds(); if(!c){ unlock(); return; }
+    // the same one-time id is reused if Save is tapped again after a lost reply,
+    // so a sale can never be logged twice
+    const sigNow=JSON.stringify([lines,_ss.sel.dir,_ss.photo.url]);
+    if(!_ss.saleOp||_ss.saleOp.sig!==sigNow)_ss.saleOp={id:ssOpId(),sig:sigNow};
     let r;
     if(lines.length===1){
-      r=await sbRpc('show_entry_add',Object.assign({p_show:d.show.id,p_form:lines[0].form,p_person:lines[0].person,p_dir:_ss.sel.dir,p_amount_cents:lines[0].amount_cents,p_photo:_ss.photo.url},c));
+      r=await ssCall('show_entry_add',Object.assign({p_show:d.show.id,p_form:lines[0].form,p_person:lines[0].person,p_dir:_ss.sel.dir,p_amount_cents:lines[0].amount_cents,p_photo:_ss.photo.url},c),_ss.saleOp.id,3);
     } else {
       // one atomic transaction: all lines land together or not at all
-      r=await sbRpc('show_txn_add',Object.assign({p_show:d.show.id,p_dir:_ss.sel.dir,p_photo:_ss.photo.url,p_lines:lines},c));
+      r=await ssCall('show_txn_add',Object.assign({p_show:d.show.id,p_dir:_ss.sel.dir,p_photo:_ss.photo.url,p_lines:lines},c),_ss.saleOp.id,3);
     }
     _ss.busy=false;
     if(r&&r.ok){
       const money=lines.filter(l=>l.form!=='trade').reduce((a,l)=>a+l.amount_cents,0);
       const trade=lines.filter(l=>l.form==='trade').reduce((a,l)=>a+l.amount_cents,0);
       toast('Logged '+(_ss.sel.dir===-1?'−':'+')+mUSD(money)+(trade?(' + '+mUSD(trade)+' trade'):'')+' ✓');
-      _ss.photo=null; ssCompReset(); ssRefresh();
+      _ss.photo=null; _ss.photoTok=null; _ss.saleOp=null; ssCompReset(); ssRefresh();
     }
-    else { btn.disabled=false; btn.textContent='Save sale'; toast((r&&r.error)||'Could not save.'); }
+    else { btn.disabled=false; btn.textContent='Save sale';
+      toast((r&&r.error)||(_ssOpOk?'No signal. Nothing was lost — tap Save sale again.':'Could not confirm it saved. Check the list below before saving again.'));
+      _ss.sig=null; ssRefresh(); }
   };
 }
 
 function ssPhotoPrevHtml(){
-  return _ss.photo?('<img class="showflyer" style="max-height:160px" src="'+esc(_ss.photo.url)+'"/><div class="row" style="margin-top:6px"><button class="sm ghost" id="ssc_pclear" style="color:#ff6a5c">✕ Remove photo</button></div>'):'';
+  if(!_ss.photo)return '';
+  const st=_ss.photo.failed?'<b style="color:#ff6a5c">Upload failed</b>':(_ss.photo.local?'<b style="color:#ffc83d">Uploading… you can keep going</b>':'<b style="color:#35d68a">✓ Photo saved</b>');
+  return '<img class="showflyer" style="max-height:160px" src="'+esc(_ss.photo.url)+'"/><div class="row" style="margin-top:6px;align-items:center;gap:8px">'+st+(_ss.photo.failed?'<button class="sm gold" id="ssc_pretry">Retry</button>':'')+'<button class="sm ghost" id="ssc_pclear" style="color:#ff6a5c;margin-left:auto">✕ Remove photo</button></div>';
 }
 /* Surgical update of just the photo button + preview (leaves amount/chips untouched). */
 function ssPhotoPaint(){
   const w=_ss.wrap; if(!w)return;
   const btn=w.querySelector('#ssc_photo'), prev=w.querySelector('#ssc_prev');
-  if(btn)btn.innerHTML=svgIcon('camera')+(_ss.photo?' ✓ Photo ready — tap to retake':' Take photo (required)');
+  if(btn)btn.innerHTML=svgIcon('camera')+(_ss.photo?' ✓ Photo taken — tap to retake':' Take photo (required)');
   if(prev){ prev.innerHTML=ssPhotoPrevHtml();
-    const pc=prev.querySelector('#ssc_pclear'); if(pc)pc.onclick=()=>{ _ss.photo=null; ssPhotoPaint(); }; }
+    const pc=prev.querySelector('#ssc_pclear'); if(pc)pc.onclick=()=>{ _ss.photoTok=null; _ss.photo=null; ssPhotoPaint(); };
+    const pr=prev.querySelector('#ssc_pretry'); if(pr)pr.onclick=()=>{ if(_ss.photo&&_ss.photo.file)ssStartPhoto(_ss.photo.file); }; }
 }
 
 /* Ledger: split transactions render as ONE card with their parts listed. */
@@ -470,15 +534,19 @@ function ssWireTallies(w){
     e.preventDefault();
     ssHoldStop();
     const showId=_ss.data&&_ss.data.show&&_ss.data.show.id; if(!showId)return;
-    const h={ kind:tb.kind, box:tb.box, prize:tb.prize||0, showId:showId, downAt:Date.now(), erased:false, timer:null, rep:null };
+    const h={ kind:tb.kind, box:tb.box, prize:tb.prize||0, showId:showId, downAt:Date.now(), erased:false, timer:null, rep:null, x:e.clientX, y:e.clientY, moved:false };
     _ss.hold=h;
     h.timer=setTimeout(()=>{ if(_ss.hold!==h)return; ssHoldErase(h); h.rep=setInterval(()=>{ if(_ss.hold!==h){ clearInterval(h.rep); return; } ssHoldErase(h); }, 650); }, 600);
   });
   // pointerup/cancel live on window so the hold ALWAYS ends, even if the finger drifts
   // off the box or the element under it was swapped out
+  // a finger that slides (scrolling the page) is never a tap and never an erase
+  const mv=e=>{ const h=_ss.hold; if(!h)return; if(Math.abs(e.clientX-h.x)>10||Math.abs(e.clientY-h.y)>10){ h.moved=true; ssHoldStop(); } };
+  window.addEventListener('pointermove', mv, {passive:true}); _ss.winMove=mv;
   const up=e=>{ const h=_ss.hold; if(!h)return;
     const at=findBox(e);
-    const tap = e.type==='pointerup' && !h.erased && (Date.now()-h.downAt)<600 && at && at.box===h.box && at.kind===h.kind;
+    const still = Math.abs(e.clientX-h.x)<=10 && Math.abs(e.clientY-h.y)<=10 && !h.moved;
+    const tap = e.type==='pointerup' && still && !h.erased && (Date.now()-h.downAt)<600 && at && at.box===h.box && at.kind===h.kind;
     ssHoldStop();
     if(tap){ if(h.kind==='sw') ssSwBump(h.prize, h.box, 1); else ssBump(h.showId, h.box, 1); } };
   window.addEventListener('pointerup', up);
@@ -519,11 +587,10 @@ function ssBump(showId, box, delta){
     const c=ssCredsCached();
     if(!c){ settle(); ssBumpRevert(box, delta); toast('Sign in again — that tally didn\'t save.'); return; }
     const args=Object.assign({p_show:showId,p_box:box,p_delta:delta},c);
-    let r=await sbRpc('show_tally_bump',args);
-    if(!r){ await new Promise(res=>setTimeout(res,1200)); r=await sbRpc('show_tally_bump',args); }
+    const r=await ssCall('show_tally_bump',args,ssOpId(),3);
     settle();
     if(r&&r.ok&&typeof r.count==='number'){ /* server is source of truth on next poll */ }
-    else { ssBumpRevert(box, delta); toast((r&&r.error)||'No connection — that tally didn\'t save. Tap it again.'); }
+    else { ssBumpRevert(box, delta); toast((r&&r.error)||'No connection — check that tally before tapping again.'); _ss.sig=null; ssRefresh(); }
   }).catch(()=>{});
 }
 function ssBumpRevert(box, delta){
@@ -583,8 +650,10 @@ function ssPaintSw(box, d){
   if(!active){
     const sw=_ss.sw;
     const pickSwPhoto=(cam)=>{ const inp=document.createElement('input'); inp.type='file'; inp.accept='image/*'; if(cam)inp.capture='environment';
-      inp.onchange=async()=>{ const f=inp.files[0]; if(!f)return; toast('Uploading photo…'); const up=await uploadMedia(f);
-        if(!up){ toast('Photo upload failed — try again.'); return; }
+      inp.onchange=async()=>{ const f=inp.files[0]; if(!f)return;
+        const pv=box.querySelector('#sw_prev'); try{ if(pv)pv.innerHTML='<img class="showflyer" style="max-height:140px;opacity:.6" src="'+URL.createObjectURL(f)+'"/><div class="muted">Uploading…</div>'; }catch(e){}
+        const up=await ssUploadPhoto(f);
+        if(!up){ if(pv)pv.innerHTML=''; toast('Photo did not upload. Try again.'); return; }
         sw.photo=up;
         const btn=box.querySelector('#sw_photo'); if(btn)btn.innerHTML=svgIcon('camera')+' ✓ Prize photo ready — tap to retake';
         const prev=box.querySelector('#sw_prev'); if(prev)prev.innerHTML='<img class="showflyer" style="max-height:140px" src="'+esc(up.url)+'"/>'; };
@@ -645,11 +714,10 @@ function ssSwBump(prizeId, box, delta){
     const c=ssCredsCached();
     if(!c){ settle(); ssSwRevert(prizeId, box, delta); toast('Sign in again — that play didn’t save.'); return; }
     const args=Object.assign({p_prize:prizeId,p_box:box,p_delta:delta},c);
-    let r=await sbRpc('prize_play_bump',args);
-    if(!r){ await new Promise(res=>setTimeout(res,1200)); r=await sbRpc('prize_play_bump',args); }
+    const r=await ssCall('prize_play_bump',args,ssOpId(),3);
     settle();
     if(r&&r.ok&&typeof r.count==='number'){ /* server is source of truth on next poll */ }
-    else { ssSwRevert(prizeId, box, delta); toast((r&&r.error)||'No connection — that play didn’t save. Tap again.'); }
+    else { ssSwRevert(prizeId, box, delta); toast((r&&r.error)||'No connection — check that play before tapping again.'); _ss.sig=null; ssRefresh(); }
   }).catch(()=>{});
 }
 function ssSwRevert(prizeId, box, delta){

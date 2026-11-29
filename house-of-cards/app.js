@@ -531,7 +531,7 @@ function openWallMore(){
   w.querySelectorAll('.wsheet-item').forEach(b=>b.onclick=()=>{ close();
     if(b.dataset.act==='account') openAccount();
     else if(b.dataset.act==='showstats') openShowStats();
-    else if(b.dataset.act==='houserips') location.href='rips-staff.html';
+    else if(b.dataset.act==='houserips'){ ensureStaffPw().then(pw=>{ if(pw)location.href='rips-staff.html'; }); }
     else setWallTab(b.dataset.k); });
 }
 function openAccount(){ if(staffSession())openStaffAccount(); else if(wallCustomer)openCustomerAccount(); else openLogin(); }
@@ -545,13 +545,14 @@ function savedStaffCred(){ try{ return JSON.parse(localStorage.getItem('hoc_save
    if they still hold the old hash. */
 function persistStaffCred(u, pwHash){
   try{ localStorage.setItem('hoc_lastlogin', u); localStorage.setItem('hoc_savedstaff', JSON.stringify({u:u, pw:pwHash})); }catch(e){}
+  try{ staffKeepSync(); }catch(e){}
   try{ const raw=localStorage.getItem('hoc_bio_'+u); if(raw){ const d=JSON.parse(raw); if(d&&d.pw!==pwHash){ d.pw=pwHash; localStorage.setItem('hoc_bio_'+u, JSON.stringify(d)); } } }catch(e){}
 }
 /* Complete a staff sign-in: enforce the 10-device limit, persist the session + prefill,
    and offer Face ID on the first login from this device. Stays signed in until Sign out. */
 async function finishStaffLogin(row, pwHash){
   const dev=await staffDeviceRegister(row.username, pwHash);
-  if(dev==='limit'){ toast('Device limit reached — this account is already signed in on 10 devices. Sign out on one of them first.'); return false; }
+  if(dev==='limit'){ toast('Device limit reached — this account is already signed in on the maximum number of devices. Sign out on one of them first.'); return false; }
   _staffPw=pwHash; setStaffSession({username:row.username,phone:row.phone,email:row.email});
   persistStaffCred(row.username, pwHash);
   toast('Welcome, '+row.username+'!'); render();
@@ -749,7 +750,25 @@ function savedName(){ let n=''; try{ n=localStorage.getItem('hoc_name')||''; }ca
 function rememberName(n){ n=(n||'').trim(); if(n){ try{ localStorage.setItem('hoc_name',n); }catch(e){} } }
 function myPhone(){ try{ const a=JSON.parse(localStorage.getItem('hoc_textSignups')||'[]'); const l=a[a.length-1]; return (l&&l.phone)||''; }catch(e){ return ''; } }
 function staffSession(){ try{ return JSON.parse(localStorage.getItem('hoc_staff')||'null'); }catch(e){ return null; } }
-function setStaffSession(o){ try{ if(o)localStorage.setItem('hoc_staff',JSON.stringify(o)); else localStorage.removeItem('hoc_staff'); }catch(e){} }
+function setStaffSession(o){ try{ if(o)localStorage.setItem('hoc_staff',JSON.stringify(o)); else localStorage.removeItem('hoc_staff'); }catch(e){} staffKeepSync(); }
+/* Second copy of the staff sign-in in the browser's database, so the device stays signed
+   in even if the phone clears the app's small storage. Sign out removes both copies. */
+function staffKeepDb(){ return new Promise(res=>{ try{ const q=indexedDB.open('hoc_keep',1); q.onupgradeneeded=()=>{ q.result.createObjectStore('kv'); }; q.onsuccess=()=>res(q.result); q.onerror=()=>res(null); }catch(e){ res(null); } }); }
+async function staffKeepSync(){ try{ const db=await staffKeepDb(); if(!db)return; const tx=db.transaction('kv','readwrite'), st=tx.objectStore('kv');
+  const sess=localStorage.getItem('hoc_staff'), cred=localStorage.getItem('hoc_savedstaff');
+  if(sess)st.put(sess,'hoc_staff'); else st.delete('hoc_staff');
+  if(cred)st.put(cred,'hoc_savedstaff'); else st.delete('hoc_savedstaff'); }catch(e){} }
+async function staffKeepRestore(){ try{
+  if(localStorage.getItem('hoc_staff')&&localStorage.getItem('hoc_savedstaff')){ staffKeepSync(); return; }
+  const db=await staffKeepDb(); if(!db)return; const st=db.transaction('kv','readonly').objectStore('kv');
+  const get=k=>new Promise(r=>{ const q=st.get(k); q.onsuccess=()=>r(q.result||null); q.onerror=()=>r(null); });
+  const sess=await get('hoc_staff'), cred=await get('hoc_savedstaff'); let changed=false;
+  if(sess&&!localStorage.getItem('hoc_staff')){ localStorage.setItem('hoc_staff',sess); changed=true; }
+  if(cred&&!localStorage.getItem('hoc_savedstaff')&&localStorage.getItem('hoc_staff')){ localStorage.setItem('hoc_savedstaff',cred); changed=true; }
+  if(changed&&typeof render==='function'){ try{ render(); }catch(e){} }
+}catch(e){} }
+try{ if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{}); }catch(e){}
+setTimeout(staffKeepRestore,0);
 let _staffPw=null;  // in-memory only: the signed-in staff member's password hash, so admin actions don't re-prompt each time
 /* ---- Face ID / fingerprint unlock (WebAuthn gates a locally-stored password hash on this device) ---- */
 function _b64u(buf){ const b=new Uint8Array(buf); let s=''; for(let i=0;i<b.length;i++)s+=String.fromCharCode(b[i]); return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); }
@@ -783,8 +802,13 @@ async function ensureStaffPw(){
   if(_staffPw)return _staffPw;
   const s=staffSession(); if(!s)return null;
   try{ const saved=savedStaffCred(); if(saved&&saved.u===s.username&&saved.pw){ _staffPw=saved.pw; return _staffPw; } }catch(e){}
-  if(bioEnabledFor(s.username)){ const h=await bioUnlock(s.username); if(h){ _staffPw=h; return _staffPw; } }
-  const p=prompt('Confirm your staff password:'); if(p===null||p==='')return null; _staffPw=hashPass(p); return _staffPw;
+  if(bioEnabledFor(s.username)){ const h=await bioUnlock(s.username); if(h){ _staffPw=h; persistStaffCred(s.username,h); return _staffPw; } }
+  // last resort, once per device: ask, check it with the server, then remember it so
+  // this device is never asked again until Sign out
+  const p=prompt('Confirm your staff password (this device will remember it):'); if(p===null||p==='')return null;
+  const h=hashPass(p); const ok=await sbRpc('staff_ok',{p_user:s.username,p_pass:h});
+  if(ok===false){ toast('That password is not right.'); return null; }
+  _staffPw=h; if(ok===true)persistStaffCred(s.username,h); return _staffPw;
 }
 /* ---- Face ID login for customers/sellers (biometric unlocks a saved Supabase session on this device) ---- */
 function custBioEnabled(){ try{ return !!localStorage.getItem('hoc_bio_cust'); }catch(e){ return false; } }
@@ -818,7 +842,7 @@ function staffLogout(){
   try{ const s=staffSession(); const saved=savedStaffCred(); const pw=_staffPw||(saved&&saved.u===(s&&s.username)?saved.pw:null);
     if(s&&pw) sbRpc('staff_device_release',{p_user:s.username,p_pass:pw,p_device:hocDeviceId()}); }catch(e){}
   try{ localStorage.removeItem('hoc_savedstaff'); }catch(e){}
-  setStaffSession(null); _staffPw=null; ui.wallTab='home'; toast('Signed out.'); render();
+  setStaffSession(null);   // also clears the backup copy _staffPw=null; ui.wallTab='home'; toast('Signed out.'); render();
 }
 // Run a staff-only write RPC (add/delete shows, flyers, media, comments). Requires a real
 // staff sign-in; confirms the password once per session, then caches it in memory.
