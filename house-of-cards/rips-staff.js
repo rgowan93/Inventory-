@@ -1,0 +1,217 @@
+/* House Rips — staff side. There is no sign-in form here on purpose: it uses the staff
+   sign-in already saved by the House of Cards app on this device, and every action is
+   re-checked on the server. */
+(function(){
+  'use strict';
+  var CFG = window.HOC_CONFIG||{}, BASE = (CFG.SUPABASE_URL||'').replace(/\/$/,''), KEY = CFG.SUPABASE_ANON_KEY||'';
+  var app = document.getElementById('app');
+  var TC = { floor:'#7f8db3', mid:'#3fc7ff', legendary:'#b46bff', grand:'#ffc83d' }, TL = { floor:'Floor', mid:'Mid Tier', legendary:'Legendary', grand:'Grand (grail)' };
+  var TIERS = ['grand','legendary','mid','floor'], METHODS = [['cash','Cash'],['cashapp','Cash App'],['venmo','Venmo'],['paypal','PayPal'],['zelle','Zelle'],['square','Square']];
+  var REVEALS = [['reel','Reel'],['wheel','Wheel'],['pick','Pick a Card'],['vault','Vault']];
+  var A = { cred:null, tab:'queue', data:null, game:null, sig:'', busy:false, custs:null, custQ:'', seen:{} };
+  try{ A.cred = JSON.parse(localStorage.getItem('hoc_savedstaff')||'null'); }catch(e){}
+
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function money(c){ c = Math.round(Number(c)||0); var n = Math.abs(c); return (c<0?'-':'')+'$'+Math.floor(n/100).toLocaleString('en-US')+'.'+String(n%100).padStart(2,'0'); }
+  function pct(f){ var p = f*100; if(p<=0) return '0%'; if(p>=10) return p.toFixed(1)+'%'; if(p>=1) return p.toFixed(2)+'%'; if(p>=0.01) return p.toFixed(3)+'%'; return p.toFixed(4)+'%'; }
+  function cents(v){ var n = Math.round(parseFloat(String(v).replace(/[^0-9.]/g,''))*100); return isFinite(n) ? n : 0; }
+  function phone(p){ return String(p||'').replace(/^(\d{3})(\d{3})(\d{4})$/, '($1) $2-$3'); }
+  function toast(t){ var e = document.getElementById('toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast._t); toast._t = setTimeout(function(){ e.classList.remove('on'); }, 2800); }
+  function img(u){ return u ? '<img src="'+esc(u)+'" alt="" loading="lazy">' : ''; }
+  async function rpc(fn, args){
+    args = Object.assign({ p_user:A.cred.u, p_pass:A.cred.pw }, args||{});
+    try{ var r = await fetch(BASE+'/rest/v1/rpc/'+fn, { method:'POST', headers:{ apikey:KEY, Authorization:'Bearer '+KEY, 'Content-Type':'application/json' }, body:JSON.stringify(args) });
+      if(!r.ok) return { ok:false, error:'Could not reach the server ('+r.status+').' }; return await r.json();
+    }catch(e){ return { ok:false, error:'No connection.' }; }
+  }
+  async function compress(file, maxDim){
+    try{
+      var b = await createImageBitmap(file), sc = Math.min(1, maxDim/Math.max(b.width,b.height));
+      var c = document.createElement('canvas'); c.width = Math.round(b.width*sc); c.height = Math.round(b.height*sc); c.getContext('2d').drawImage(b,0,0,c.width,c.height);
+      var blob = await new Promise(function(res){ c.toBlob(res, 'image/jpeg', .84); }); return blob && blob.size<file.size ? blob : file;
+    }catch(e){ return file; }
+  }
+  async function upload(file, maxDim){
+    var f = /png$/i.test(file.type) && maxDim>1000 ? file : await compress(file, maxDim), ext = f===file ? ((file.name||'').split('.').pop()||'jpg').toLowerCase().replace(/[^a-z0-9]/g,'') : 'jpg';
+    var path = 'rips-'+Date.now()+'-'+Math.random().toString(36).slice(2,8)+'.'+ext;
+    try{ var r = await fetch(BASE+'/storage/v1/object/show-media/'+path, { method:'POST', headers:{ apikey:KEY, Authorization:'Bearer '+KEY, 'Content-Type':f.type||'image/jpeg', 'x-upsert':'true' }, body:f });
+      if(!r.ok){ toast('Upload failed ('+r.status+')'); return null; } return BASE+'/storage/v1/object/public/show-media/'+path;
+    }catch(e){ toast('Upload failed'); return null; }
+  }
+  function pickFile(camera){ return new Promise(function(res){ var i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; if(camera) i.capture = 'environment'; i.onchange = function(){ res(i.files[0]||null); }; i.click(); }); }
+  function modal(html){ closeModal(); var m = document.createElement('div'); m.className = 'modal'; m.innerHTML = '<div>'+html+'</div>'; document.body.appendChild(m); A.busy = true; m.addEventListener('pointerdown', function(e){ if(e.target===m) closeModal(); }); return m; }
+  function closeModal(){ var m = document.querySelector('.modal'); if(m){ m.remove(); A.busy = false; } }
+  function game(id){ return A.data.games.find(function(g){ return String(g.id)===String(id); }); }
+
+  /* ---------------------------------------------------------------- load + poll */
+  var timer = null;
+  function noAccess(msg){ app.innerHTML = '<div class="empty" style="padding-top:80px"><h2 style="color:var(--ink)">Staff only</h2><p>'+esc(msg)+'</p><p><a class="btn gold" style="text-decoration:none;display:inline-block" href="./">Open House of Cards</a></p></div>'; }
+  async function load(force){
+    var r = await rpc('rips_staff_state');
+    if(r && r.error==='auth'){ noAccess('Sign in to the staff area in the House of Cards app on this device, then come back.'); return; }
+    if(!r || !r.ok){ if(!A.data) app.innerHTML = '<div class="empty" style="padding-top:80px">'+esc((r&&r.error)||'Could not load.')+'<br><br><button class="btn" onclick="location.reload()">Try again</button></div>'; schedule(); return; }
+    var fresh = r.requests.filter(function(q){ return !A.seen[q.id]; }); r.requests.forEach(function(q){ A.seen[q.id] = 1; });
+    if(A.data && fresh.length) alertNew(fresh[0]);
+    A.data = r;
+    var sig = JSON.stringify(r), typing = document.activeElement && /INPUT|SELECT/.test(document.activeElement.tagName) && app.contains(document.activeElement);
+    if(force || (sig!==A.sig && !A.busy && !typing && !A.sliding)){ A.sig = sig; paint(); }
+    schedule();
+  }
+  function schedule(){ clearTimeout(timer); timer = setTimeout(function(){ if(document.hidden) schedule(); else load(false); }, 4000); }
+  document.addEventListener('visibilitychange', function(){ if(!document.hidden && A.cred) load(false); });
+  function alertNew(q){
+    toast((q.kind==='add' ? 'Add funds' : 'Cash out')+' request: '+q.customer+' '+money(q.amount_cents));
+    try{ if(navigator.vibrate) navigator.vibrate([120,80,120]); }catch(e){}
+    try{ var ac = new (window.AudioContext||window.webkitAudioContext)(), o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 880; o.connect(g); g.connect(ac.destination); g.gain.setValueAtTime(.15, ac.currentTime); g.gain.exponentialRampToValueAtTime(.001, ac.currentTime+.5); o.start(); o.stop(ac.currentTime+.5); }catch(e){}
+  }
+
+  /* ---------------------------------------------------------------- shell */
+  function paint(){
+    var d = A.data, nq = d.requests.length + d.handover.length, y = window.scrollY;
+    var h = '<div class="top"><h1><i>HR</i>House Rips · Staff <a href="./">‹ App</a></h1><div class="tabs">'+[['queue','Queue'],['packs','Packs'],['customers','Customers'],['settings','Settings']].map(function(t){ return '<button data-t="'+t[0]+'" class="'+(A.tab===t[0]?'on':'')+'">'+t[1]+(t[0]==='queue'&&nq?'<span class="dot">'+nq+'</span>':'')+'</button>'; }).join('')+'</div></div><div id="body"></div>';
+    app.innerHTML = h;
+    app.querySelectorAll('.tabs button').forEach(function(b){ b.onclick = function(){ A.tab = b.dataset.t; A.game = null; paint(); window.scrollTo(0,0); if(A.tab==='customers') loadCusts(); }; });
+    var b = document.getElementById('body');
+    if(A.tab==='queue') paintQueue(b); else if(A.tab==='packs'){ if(A.game && game(A.game)) paintBuilder(b, game(A.game)); else paintPacks(b); } else if(A.tab==='customers') paintCusts(b); else paintSettings(b);
+    window.scrollTo(0, y);
+  }
+
+  /* ---------------------------------------------------------------- queue */
+  function paintQueue(b){
+    var d = A.data, t = d.totals, h = '';
+    h += '<div class="sec"><h2>Requests waiting '+(d.requests.length?'<span class="dot">'+d.requests.length+'</span>':'')+'</h2>'+(d.requests.length ? d.requests.map(function(q){
+      var out = q.kind==='cashout';
+      return '<div class="req '+(out?'out':'')+'" data-req="'+q.id+'"><div class="row"><div class="grow"><b>'+esc(q.customer)+'</b> '+(q.is_test?'<span class="pill test">TEST</span>':'')+'<br><small class="note">'+(q.is_test?'Staff test account':phone(q.phone))+' · has '+money(q.credits_cents)+'</small></div><div style="text-align:right"><small class="note">'+(out?'CASH OUT':'ADD FUNDS')+'</small><div class="big">'+money(q.amount_cents)+'</div></div></div>'+
+        (out ? '<div style="margin-top:8px;font-weight:800">Pay the customer '+money(q.amount_cents - q.fee_cents)+' <span class="note">(fee '+money(q.fee_cents)+')</span></div>' : '<div style="margin-top:8px" class="note">Collect '+money(q.amount_cents)+' from the customer first.</div>')+
+        '<div class="note" style="margin-top:8px">'+(out?'How are you paying them?':'How did they pay?')+'</div><div class="chips">'+METHODS.map(function(m){ return '<button class="chip" data-m="'+m[0]+'">'+m[1]+'</button>'; }).join('')+'</div><div class="row"><button class="btn good grow" data-acc disabled>Accept</button><button class="btn bad" data-deny>Deny</button></div></div>'; }).join('') : '<div class="empty">Nothing waiting. New requests pop up here on every staff device.</div>')+'</div>';
+    h += '<div class="sec"><h2>Cards to hand over '+(d.handover.length?'<span class="dot">'+d.handover.length+'</span>':'')+'</h2>'+(d.handover.length ? d.handover.map(function(p){ return '<div class="li"><div class="ph">'+img(p.photo_url)+'</div><div class="grow"><b>'+esc(p.customer)+'</b> '+(p.is_test?'<span class="pill test">TEST</span>':'')+'<br><small>'+esc(p.name||'Card')+' · '+money(p.value_cents)+' · '+esc(p.game)+'</small></div><button class="btn good sm" data-del="'+p.id+'">Handed over</button></div>'; }).join('') : '<div class="empty">No cards waiting.</div>')+'</div>';
+    h += '<div class="sec"><h2>Real money so far</h2><div class="kpis"><div class="kpi"><b>'+money(t.loaded_cents)+'</b><small>Credits sold</small></div><div class="kpi"><b>'+money(t.cashed_out_cents)+'</b><small>Paid out</small></div><div class="kpi"><b>'+money(t.fees_cents)+'</b><small>Cash-out fees</small></div><div class="kpi"><b>'+money(t.credits_owed_cents)+'</b><small>Credits customers hold</small></div><div class="kpi"><b>'+t.customers+'</b><small>Customers</small></div><div class="kpi"><b>'+money(Number(t.loaded_cents)-Number(t.cashed_out_cents)-Number(t.credits_owed_cents))+'</b><small>Kept by the house</small></div></div><p class="note" style="margin:10px 0 0">"Credits customers hold" is money you still owe if they cash out. Test accounts are never counted.</p></div>';
+    b.innerHTML = h;
+    b.querySelectorAll('.req').forEach(function(el){
+      var id = el.dataset.req, method = null, acc = el.querySelector('[data-acc]');
+      el.querySelectorAll('.chip').forEach(function(c){ c.onclick = function(){ method = c.dataset.m; el.querySelectorAll('.chip').forEach(function(x){ x.classList.toggle('on', x===c); }); acc.disabled = false; }; });
+      async function go(accept){ acc.disabled = true; var r = await rpc('rips_staff_request_resolve', {p_req:Number(id), p_accept:accept, p_method:method}); toast(r && r.ok ? (accept?'Accepted':'Denied') : ((r&&r.error)||'Failed')); load(true); }
+      acc.onclick = function(){ if(method) go(true); }; el.querySelector('[data-deny]').onclick = function(){ if(confirm('Deny this request?')) go(false); };
+    });
+    b.querySelectorAll('[data-del]').forEach(function(x){ x.onclick = async function(){ x.disabled = true; var r = await rpc('rips_staff_deliver', {p_pull:Number(x.dataset.del)}); toast(r && r.ok ? 'Marked handed over' : ((r&&r.error)||'Failed')); load(true); }; });
+  }
+
+  /* ---------------------------------------------------------------- packs list */
+  function paintPacks(b){
+    var d = A.data;
+    var h = '<div class="row" style="margin-bottom:12px"><button class="btn gold grow" id="p_new">+ New pack</button><button class="btn" id="p_test">View as customer (test mode)</button></div>';
+    h += d.games.length ? d.games.map(function(g){
+      var profit = Number(g.sales_cents)-Number(g.payout_cents), cat = d.categories.find(function(c){ return String(c.id)===String(g.category_id); });
+      return '<button class="sec" data-g="'+g.id+'" style="display:flex;gap:12px;width:100%;text-align:left;align-items:center"><div class="art" style="width:64px;height:64px">'+(g.art_url?img(g.art_url):'No art')+'</div><div class="grow"><b style="font-size:17px">'+esc(g.name)+'</b> <span class="pill st '+(g.status==='live'?'live':'')+'">'+g.status+'</span><br><small class="note">'+esc(cat?cat.name:'No category')+' · '+g.cards.length+' cards · '+g.opened+' opened</small><br><small class="note">Sales '+money(g.sales_cents)+' · Profit '+money(profit)+(Number(g.sales_cents)>0?' ('+Math.round(profit*100/Number(g.sales_cents))+'%)':'')+'</small></div><div style="font-size:20px;font-weight:900;color:var(--gold)">'+(g.price_cents?money(g.price_cents):'—')+'</div></button>'; }).join('') : '<div class="empty">No packs yet. Tap "New pack" to build the first one.</div>';
+    b.innerHTML = h;
+    document.getElementById('p_new').onclick = newPack; document.getElementById('p_test').onclick = viewAsCustomer;
+    b.querySelectorAll('[data-g]').forEach(function(x){ x.onclick = function(){ A.game = x.dataset.g; paint(); window.scrollTo(0,0); }; });
+  }
+  function newPack(){
+    var m = modal('<h3>New pack</h3><label class="fld"><span>PACK NAME</span><input id="n_name" maxlength="40" placeholder="Delta Reign"></label><label class="fld"><span>CATEGORY</span><select id="n_cat">'+A.data.categories.filter(function(c){ return c.active; }).map(function(c){ return '<option value="'+c.id+'">'+esc(c.name)+'</option>'; }).join('')+'</select></label><p class="note">Next you will add the grail first, then the rest of the cards. The pack price updates as you go.</p><button class="btn gold" id="n_go" style="width:100%">Create</button>');
+    m.querySelector('#n_go').onclick = async function(){ var r = await rpc('rips_staff_game_save', {p_game:{name:m.querySelector('#n_name').value, category_id:m.querySelector('#n_cat').value, house_pct:50, rate_pcm:200, status:'draft'}}); if(r && r.ok){ closeModal(); A.game = r.game.id; A.tab = 'packs'; await load(true); } else toast((r&&r.error)||'Failed'); };
+  }
+  async function viewAsCustomer(){ var r = await rpc('rips_staff_test_session'); if(r && r.ok){ try{ localStorage.setItem('hr_test_token', r.token); }catch(e){} window.open('houserips/?test=1', '_blank'); } else toast((r&&r.error)||'Failed'); }
+
+  /* ---------------------------------------------------------------- builder */
+  function payload(g, over){ return Object.assign({ id:g.id, name:g.name, category_id:g.category_id, art_url:g.art_url, house_pct:g.house_pct, rate_pcm:g.rate_pcm, reveals:g.reveals, status:g.status }, over||{}); }
+  async function saveGame(g, over, quiet){ var r = await rpc('rips_staff_game_save', {p_game:payload(g, over)}); if(r && r.game){ var i = A.data.games.findIndex(function(x){ return x.id===g.id; }); if(i>=0) A.data.games[i] = r.game; } if(!r || !r.ok) toast((r&&r.error)||'Could not save'); else if(!quiet) toast('Saved'); A.sig = ''; paint(); return r; }
+  function previewHtml(g, h, r){
+    var d = RipsMath.describe(g.cards, h, r), live = RipsMath.tierOdds(g.cards, Number(g.surplus_cents)), hasG = d.pool.gq>0;
+    if(d.pool.n<=0) return '<div class="empty">'+(hasG?'Grail is in. Now add the other cards to see the pack price.':'Start by adding the grail.')+'</div>';
+    return '<div class="row" style="align-items:flex-end"><div class="grow"><small class="note">PACK PRICE</small><div class="price">'+money(d.price_cents)+'</div></div><div style="text-align:right"><small class="note">AVERAGE PULL</small><div style="font-size:20px;font-weight:800">'+money(d.avg_pull_cents)+'</div></div></div>'+
+      '<div class="kpis" style="margin-top:12px"><div class="kpi"><b>'+Math.round(d.margin_if_keep*100)+'%</b><small>House keeps if every card is kept</small></div><div class="kpi"><b>'+Math.round(d.margin_if_sell*100)+'%</b><small>House keeps if every card is sold back</small></div><div class="kpi"><b>'+(hasG?'1 in '+d.grail_every.toLocaleString():'—')+'</b><small>Grail on average</small></div></div>'+
+      '<div class="odds" style="margin-top:14px"><b></b><b class="note">TIER</b><b class="note">NOW</b><b class="note">CARDS</b>'+TIERS.map(function(t){ var q = d.pool.tiers[t]; if(!q && t!=='grand') return ''; return '<i style="background:'+TC[t]+'"></i><span>'+TL[t]+'</span><b>'+(t==='grand'&&!hasG?'none':pct(live[t]))+'</b><span class="note">'+q+'</span>'; }).join('')+'</div>'+
+      (hasG ? '<p class="note" style="margin:10px 0 0">Grail chance slides from '+pct(d.odds_start.grand)+' (no spare profit) up to '+pct(d.odds_max.grand)+' (spare profit covers the grail). Customers see the live number.</p>' : '<p class="note" style="margin:10px 0 0;color:var(--bad)">No grail in stock. Add one to switch the grail tier back on.</p>');
+  }
+  function paintBuilder(b, g){
+    var d = A.data, profit = Number(g.sales_cents)-Number(g.payout_cents), noCards = !g.cards.length;
+    var h = '<button class="btn sm" id="b_back" style="margin-bottom:10px">‹ All packs</button>';
+    h += '<div class="sec"><div class="row" style="align-items:flex-start"><button class="art" id="b_art">'+(g.art_url?img(g.art_url):'Tap to add pack art')+'</button><div class="grow"><label class="fld"><span>PACK NAME</span><input id="b_name" value="'+esc(g.name)+'" maxlength="40"></label><label class="fld" style="margin:0"><span>CATEGORY</span><select id="b_cat">'+d.categories.map(function(c){ return '<option value="'+c.id+'" '+(String(c.id)===String(g.category_id)?'selected':'')+'>'+esc(c.name)+'</option>'; }).join('')+'</select></label></div></div>'+
+      '<div class="row" style="margin-top:12px"><span class="pill st '+(g.status==='live'?'live':'')+'">'+g.status+'</span><span class="grow"></span>'+(g.status==='live' ? '<button class="btn sm" data-st="paused">Pause</button>' : '<button class="btn good sm" data-st="live">Go live</button>')+(g.status!=='draft'?'':'')+'</div></div>';
+    h += '<div class="sec"><h2>Price and odds</h2><div id="b_prev">'+previewHtml(g, g.house_pct, g.rate_pcm)+'</div>'+
+      '<label class="fld" style="margin-top:14px"><span>HOUSE KEEPS: <b id="b_hv" style="color:var(--ink)">'+g.house_pct+'%</b> of every dollar spent on this pack</span><input type="range" class="sl" id="b_house" min="0" max="95" step="1" value="'+g.house_pct+'"></label>'+
+      '<label class="fld" style="margin:0"><span>GRAIL FUNDING: <b id="b_rv" style="color:var(--ink)">'+(g.rate_pcm/1000).toFixed(3)+'%</b> of each pack is set aside for the grail</span><input type="range" class="sl" id="b_rate" min="1" max="500" step="1" value="'+g.rate_pcm+'"></label></div>';
+    h += '<div class="sec"><h2>Cards in this pack</h2>'+(noCards?'<p class="note" style="margin-top:0">Step 1: add the grail. Then add the rest and watch the price settle where you want it.</p>':'')+'<button class="btn gold" id="b_add" style="width:100%;margin-bottom:6px">+ Add '+(noCards?'the grail':'a card')+'</button>'+
+      g.cards.map(function(c){ return '<div class="li"><div class="ph">'+img(c.photo_url)+'</div><div class="grow"><span class="pill" style="--tc:'+TC[c.tier]+'">'+TL[c.tier]+'</span> <b>'+money(c.value_cents)+'</b><br><small>'+esc(c.name||'')+(c.name?' · ':'')+'Buyback '+c.buyback_pct+'% ('+money(c.buyback_cents)+') · Qty <b style="color:'+(c.qty>0?'var(--ink)':'var(--bad)')+'">'+c.qty+'</b></small></div><button class="btn sm" data-ed="'+c.id+'">Edit</button></div>'; }).join('')+'</div>';
+    h += '<div class="sec"><h2>Ways customers can open it</h2><div class="chips" style="margin:0">'+REVEALS.map(function(r){ return '<button class="chip '+(g.reveals.indexOf(r[0])>=0?'on':'')+'" data-rv="'+r[0]+'">'+r[1]+'</button>'; }).join('')+'</div></div>';
+    h += '<div class="sec"><h2>This pack so far (real play only)</h2><div class="kpis"><div class="kpi"><b>'+g.opened+'</b><small>Packs opened</small></div><div class="kpi"><b>'+money(g.sales_cents)+'</b><small>Sales</small></div><div class="kpi"><b>'+money(g.payout_cents)+'</b><small>Paid out in cards and buybacks</small></div><div class="kpi"><b>'+money(profit)+'</b><small>Profit</small></div><div class="kpi"><b>'+(Number(g.sales_cents)>0?Math.round(profit*100/Number(g.sales_cents))+'%':'—')+'</b><small>Actual margin</small></div><div class="kpi"><b>'+money(g.surplus_cents)+'</b><small>Spare profit above target</small></div></div>'+
+      '<p class="note" style="margin:10px 0 0">Packs since last hit: '+TIERS.map(function(t){ return TL[t].split(' ')[0]+' '+(g.since[t]||0); }).join(' · ')+'</p></div>';
+    h += '<div class="row"><button class="btn sm" id="b_seed">Publish seed and start a new one</button><span class="grow"></span><button class="btn bad sm" id="b_del">Delete pack</button></div>';
+    b.innerHTML = h;
+    document.getElementById('b_back').onclick = function(){ A.game = null; paint(); };
+    document.getElementById('b_art').onclick = async function(){ var f = await pickFile(false); if(!f) return; toast('Uploading…'); var u = await upload(f, 900); if(u) saveGame(g, {art_url:u}); };
+    document.getElementById('b_name').onchange = function(){ saveGame(g, {name:this.value}); };
+    document.getElementById('b_cat').onchange = function(){ saveGame(g, {category_id:this.value}); };
+    b.querySelectorAll('[data-st]').forEach(function(x){ x.onclick = function(){ if(x.dataset.st==='live' && !confirm('Go live? Customers will be able to buy this pack at '+money(g.price_cents)+'.')) return; saveGame(g, {status:x.dataset.st}); }; });
+    var hs = document.getElementById('b_house'), rs = document.getElementById('b_rate'), prev = document.getElementById('b_prev');
+    function slide(){ A.sliding = true; document.getElementById('b_hv').textContent = hs.value+'%'; document.getElementById('b_rv').textContent = (rs.value/1000).toFixed(3)+'%'; prev.innerHTML = previewHtml(g, Number(hs.value), Number(rs.value)); }
+    function commit(){ A.sliding = false; saveGame(g, {house_pct:Number(hs.value), rate_pcm:Number(rs.value)}, true); }
+    hs.oninput = slide; rs.oninput = slide; hs.onchange = commit; rs.onchange = commit;
+    document.getElementById('b_add').onclick = function(){ cardForm(g, null); };
+    b.querySelectorAll('[data-ed]').forEach(function(x){ x.onclick = function(){ cardForm(g, g.cards.find(function(c){ return String(c.id)===x.dataset.ed; })); }; });
+    b.querySelectorAll('[data-rv]').forEach(function(x){ x.onclick = function(){ var s = g.reveals.slice(), i = s.indexOf(x.dataset.rv); if(i>=0){ if(s.length===1){ toast('Keep at least one'); return; } s.splice(i,1); } else s.push(x.dataset.rv); saveGame(g, {reveals:s}, true); }; });
+    document.getElementById('b_seed').onclick = async function(){ if(!confirm('Publish the current seed so past pulls can be verified, and start a fresh one?')) return; var r = await rpc('rips_staff_rotate_seed', {p_game:g.id}); toast(r && r.ok ? 'New seed started' : ((r&&r.error)||'Failed')); load(true); };
+    document.getElementById('b_del').onclick = async function(){ if(!confirm('Delete "'+g.name+'"? Customers will no longer see it.')) return; var r = await rpc('rips_staff_game_delete', {p_game:g.id}); if(r && r.ok){ A.game = null; toast('Deleted'); } else toast((r&&r.error)||'Failed'); load(true); };
+  }
+  function cardForm(g, c){
+    var isNew = !c, hasGrail = g.cards.some(function(x){ return x.tier==='grand'; }), lastBb = 80; try{ lastBb = Number(localStorage.getItem('hr_last_bb')||80); }catch(e){}
+    var st = { photo: c ? c.photo_url : '', tier: c ? c.tier : (hasGrail ? 'floor' : 'grand') };
+    var m = modal('<h3>'+(isNew ? (hasGrail?'Add a card':'Add the grail') : 'Edit card')+'</h3><div class="row" style="align-items:flex-start;margin-bottom:10px"><div class="ph" id="c_ph" style="width:92px;height:128px">'+img(st.photo)+'</div><div class="grow"><button class="btn" id="c_cam" style="width:100%;margin-bottom:8px">Take photo</button><button class="btn" id="c_gal" style="width:100%">Choose from gallery</button></div></div>'+
+      '<div class="note">TIER</div><div class="chips">'+TIERS.map(function(t){ return '<button class="chip '+(st.tier===t?'on':'')+'" data-t="'+t+'">'+TL[t]+'</button>'; }).join('')+'</div>'+
+      '<label class="fld"><span>CARD NAME (OPTIONAL)</span><input id="c_name" maxlength="60" value="'+esc(c?c.name:'')+'"></label>'+
+      '<div class="three"><label class="fld"><span>VALUE ($)</span><input id="c_val" inputmode="decimal" value="'+(c?(c.value_cents/100).toFixed(2):'')+'"></label><label class="fld"><span>BUYBACK %</span><input id="c_bb" inputmode="numeric" value="'+(c?c.buyback_pct:lastBb)+'"></label><label class="fld"><span>QUANTITY</span><input id="c_qty" inputmode="numeric" value="'+(c?c.qty:1)+'"></label></div>'+
+      '<div class="note" id="c_calc" style="margin-bottom:12px"></div><div class="row"><button class="btn gold grow" id="c_save">'+(isNew?'Add card':'Save')+'</button>'+(isNew?'':'<button class="btn bad" id="c_del">Remove</button>')+'</div>');
+    var q = function(s){ return m.querySelector(s); };
+    function calc(){ var v = cents(q('#c_val').value), bb = Math.min(100, Math.max(0, parseInt(q('#c_bb').value,10)||0)); q('#c_calc').textContent = v>0 ? 'Customer can sell it back for '+money(Math.floor(v*bb/100))+' in credits.' : ''; }
+    q('#c_val').oninput = calc; q('#c_bb').oninput = calc; calc();
+    m.querySelectorAll('[data-t]').forEach(function(x){ x.onclick = function(){ st.tier = x.dataset.t; m.querySelectorAll('[data-t]').forEach(function(y){ y.classList.toggle('on', y===x); }); }; });
+    async function photo(cam){ var f = await pickFile(cam); if(!f) return; try{ q('#c_ph').innerHTML = '<img src="'+URL.createObjectURL(f)+'" alt="">'; }catch(e){} q('#c_save').disabled = true; var u = await upload(f, 900); q('#c_save').disabled = false; if(u) st.photo = u; }
+    q('#c_cam').onclick = function(){ photo(true); }; q('#c_gal').onclick = function(){ photo(false); };
+    q('#c_save').onclick = async function(){
+      var bb = parseInt(q('#c_bb').value,10), body = { game_id:g.id, name:q('#c_name').value, photo_url:st.photo, value_cents:cents(q('#c_val').value), tier:st.tier, buyback_pct:isFinite(bb)?bb:80, qty:parseInt(q('#c_qty').value,10)||0 };
+      if(c) body.id = c.id; this.disabled = true;
+      var r = await rpc('rips_staff_card_save', {p_card:body}); this.disabled = false;
+      if(r && r.ok){ try{ localStorage.setItem('hr_last_bb', String(body.buyback_pct)); }catch(e){} closeModal(); toast(isNew ? 'Added. Pack price is now '+money(r.game.price_cents) : 'Saved'); load(true); } else toast((r&&r.error)||'Failed');
+    };
+    if(!isNew) q('#c_del').onclick = async function(){ if(!confirm('Remove this card from the pack?')) return; var r = await rpc('rips_staff_card_save', {p_card:{id:c.id, delete:true}}); closeModal(); toast(r && r.ok ? 'Removed' : ((r&&r.error)||'Failed')); load(true); };
+  }
+
+  /* ---------------------------------------------------------------- customers */
+  async function loadCusts(){ var r = await rpc('rips_staff_customers', {p_q:A.custQ}); if(r && r.ok){ A.custs = r.customers; if(A.tab==='customers' && !A.busy) paintCustList(); } }
+  function paintCusts(b){
+    b.innerHTML = '<label class="fld"><span>FIND A CUSTOMER BY NAME OR PHONE</span><input id="cu_q" value="'+esc(A.custQ)+'" placeholder="Search"></label><div class="sec" id="cu_list"><div class="empty">Loading…</div></div>';
+    var t; document.getElementById('cu_q').oninput = function(){ A.custQ = this.value; clearTimeout(t); t = setTimeout(loadCusts, 250); };
+    if(A.custs) paintCustList(); else loadCusts();
+  }
+  function paintCustList(){
+    var el = document.getElementById('cu_list'); if(!el) return;
+    el.innerHTML = A.custs.length ? A.custs.map(function(c){ return '<div class="li"><div class="grow"><b>'+esc(c.name)+'</b>'+(c.locked?' <span class="pill" style="--tc:var(--bad)">LOCKED</span>':'')+'<br><small>'+phone(c.phone)+'</small></div><b style="color:var(--good)">'+money(c.credits_cents)+'</b><button class="btn sm" data-load="'+c.id+'">Add funds</button><button class="btn sm" data-pin="'+c.id+'">Reset PIN</button></div>'; }).join('') : '<div class="empty">No customers found.</div>';
+    el.querySelectorAll('[data-load]').forEach(function(x){ x.onclick = function(){ loadForm(A.custs.find(function(c){ return String(c.id)===x.dataset.load; })); }; });
+    el.querySelectorAll('[data-pin]').forEach(function(x){ x.onclick = async function(){ var c = A.custs.find(function(k){ return String(k.id)===x.dataset.pin; }); var p = prompt('New PIN for '+c.name+' (4 to 8 digits). Confirm it is really them first.'); if(p==null) return; var r = await rpc('rips_staff_reset_pin', {p_customer:c.id, p_pin:p.trim()}); toast(r && r.ok ? 'PIN reset. Tell them the new PIN.' : ((r&&r.error)||'Failed')); loadCusts(); }; });
+  }
+  function loadForm(c){
+    var method = null, m = modal('<h3>Add funds for '+esc(c.name)+'</h3><p class="note">Collect the money first. This loads credits right away.</p><label class="fld"><span>AMOUNT ($)</span><input id="l_amt" inputmode="decimal" placeholder="0.00"></label><div class="note">HOW DID THEY PAY?</div><div class="chips">'+METHODS.map(function(x){ return '<button class="chip" data-m="'+x[0]+'">'+x[1]+'</button>'; }).join('')+'</div><button class="btn good" id="l_go" style="width:100%" disabled>Load credits</button>');
+    m.querySelectorAll('.chip').forEach(function(x){ x.onclick = function(){ method = x.dataset.m; m.querySelectorAll('.chip').forEach(function(y){ y.classList.toggle('on', y===x); }); m.querySelector('#l_go').disabled = false; }; });
+    m.querySelector('#l_go').onclick = async function(){ this.disabled = true; var r = await rpc('rips_staff_load', {p_customer:c.id, p_amount:cents(m.querySelector('#l_amt').value), p_method:method}); if(r && r.ok){ closeModal(); toast('Loaded. '+c.name+' now has '+money(r.credits_cents)); loadCusts(); load(true); } else { this.disabled = false; toast((r&&r.error)||'Failed'); } };
+  }
+
+  /* ---------------------------------------------------------------- settings */
+  function paintSettings(b){
+    var s = A.data.settings, sp = s.split, url = location.origin + location.pathname.replace(/[^/]*$/, '') + 'houserips/';
+    var h = '<div class="sec"><h2>Test it like a customer</h2><p class="note" style="margin-top:0">Opens the customer screens with test money. Test play never touches real profit, stock, grail odds or Show Stats.</p><button class="btn gold" id="s_test" style="width:100%">View as customer (test mode)</button></div>';
+    h += '<div class="sec"><h2>Open to customers</h2><div class="row"><div class="grow"><b>'+(s.public_open?'OPEN: customers can sign up and play':'CLOSED: staff test mode only')+'</b><br><small class="note">Customer link: '+esc(url)+'</small></div><button class="btn '+(s.public_open?'bad':'good')+'" id="s_open">'+(s.public_open?'Close':'Open')+'</button></div></div>';
+    h += '<div class="sec"><h2>Who gets House Rips money</h2><p class="note" style="margin-top:0">Used when credits are sold or cashed out during a live show, so Show Stats splits it the right way. Must add up to 100.</p><div class="three">'+['reggie','manny','hailey'].map(function(p){ return '<label class="fld"><span>'+p.toUpperCase()+' %</span><input inputmode="numeric" data-sp="'+p+'" value="'+(sp[p]||0)+'"></label>'; }).join('')+'</div><button class="btn" id="s_split">Save split</button></div>';
+    h += '<div class="sec"><h2>Categories</h2>'+A.data.categories.map(function(c){ return '<div class="li"><div class="grow"><b>'+esc(c.name)+'</b></div><button class="btn sm" data-cat="'+c.id+'" data-on="'+(c.active?1:0)+'">'+(c.active?'Hide':'Show')+'</button></div>'; }).join('')+'<div class="row" style="margin-top:10px"><input id="s_cat" placeholder="New category, e.g. One Piece" style="flex:1;padding:11px;border-radius:11px;background:var(--panel2);border:1px solid var(--line)"><button class="btn" id="s_catadd">Add</button></div></div>';
+    b.innerHTML = h;
+    document.getElementById('s_test').onclick = viewAsCustomer;
+    document.getElementById('s_open').onclick = async function(){ if(!s.public_open && !confirm('Open House Rips to customers? Anyone with the link will be able to sign up, and live packs can be bought with real credits.')) return; var r = await rpc('rips_staff_settings', {p_open:!s.public_open, p_split:null}); toast(r && r.ok ? 'Saved' : ((r&&r.error)||'Failed')); load(true); };
+    document.getElementById('s_split').onclick = async function(){ var o = {}; b.querySelectorAll('[data-sp]').forEach(function(i){ o[i.dataset.sp] = parseInt(i.value,10)||0; }); var r = await rpc('rips_staff_settings', {p_open:null, p_split:o}); toast(r && r.ok ? 'Split saved' : ((r&&r.error)||'Failed')); load(true); };
+    b.querySelectorAll('[data-cat]').forEach(function(x){ x.onclick = async function(){ var c = A.data.categories.find(function(k){ return String(k.id)===x.dataset.cat; }); await rpc('rips_staff_category_save', {p_id:c.id, p_name:c.name, p_active:x.dataset.on!=='1'}); load(true); }; });
+    document.getElementById('s_catadd').onclick = async function(){ var r = await rpc('rips_staff_category_save', {p_id:null, p_name:document.getElementById('s_cat').value, p_active:true}); toast(r && r.ok ? 'Added' : ((r&&r.error)||'Failed')); load(true); };
+  }
+
+  if(!A.cred || !A.cred.u || !A.cred.pw) noAccess('Sign in to the staff area in the House of Cards app on this device, then come back.');
+  else { app.innerHTML = '<div class="empty" style="padding-top:80px">Loading…</div>'; load(true); }
+  window.HRS = { A:A, load:load };
+})();

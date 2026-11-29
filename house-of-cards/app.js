@@ -520,7 +520,7 @@ function openWallMore(){
   // items that live off the bottom bar. data-act items run an action instead of switching a tab.
   const items=[['market','Shop','bag'],['reviews','Reviews','star'],['contact','Contact','chat'],['photos','Photos & Videos','image']];
   items.push(['account','Account','user','account']);
-  if(staff) items.push(['showstats','Show Stats','chart','showstats'],['orders','Orders','box'],['sellers','Sellers','tag'],['members','Members','users']);
+  if(staff) items.push(['showstats','Show Stats','chart','showstats'],['houserips','House Rips','star','houserips'],['orders','Orders','box'],['sellers','Sellers','tag'],['members','Members','users']);
   const w=document.createElement('div'); w.className='wsheet-wrap'; document.body.appendChild(w);
   const close=()=>w.remove();
   requestAnimationFrame(()=>w.classList.add('show'));
@@ -531,6 +531,7 @@ function openWallMore(){
   w.querySelectorAll('.wsheet-item').forEach(b=>b.onclick=()=>{ close();
     if(b.dataset.act==='account') openAccount();
     else if(b.dataset.act==='showstats') openShowStats();
+    else if(b.dataset.act==='houserips') location.href='rips-staff.html';
     else setWallTab(b.dataset.k); });
 }
 function openAccount(){ if(staffSession())openStaffAccount(); else if(wallCustomer)openCustomerAccount(); else openLogin(); }
