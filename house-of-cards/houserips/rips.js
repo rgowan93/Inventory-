@@ -126,7 +126,7 @@
     var r = await rpc('rips_state', {p_token:S.token});
     if(r && r.error==='auth'){ setToken(null); if(TEST){ app.innerHTML = '<div class="empty">Test session ended. Open "View as customer" from the staff page again.</div>'; return; } paintAuth('in'); return; }
     if(!r || !r.ok){ if(force && !S.me) app.innerHTML = '<div class="empty">'+esc((r&&r.error)||'Could not load.')+'<br><br><button class="btn" onclick="location.reload()">Try again</button></div>'; return; }
-    S.me = r.me; S.cats = r.categories; S.games = r.games; S.games.forEach(function(g){ var c = S.cats.find(function(k){ return String(k.id)===String(g.category_id); }); g.category_name = c ? c.name : ''; }); S.pulls = r.pulls; S.cashtag = r.cashtag||'';
+    S.me = r.me; S.cats = r.categories; S.games = r.games; S.battle = r.battle||null; S.battleOn = !!r.battle_on; S.games.forEach(function(g){ var c = S.cats.find(function(k){ return String(k.id)===String(g.category_id); }); g.category_name = c ? c.name : ''; }); S.pulls = r.pulls; S.cashtag = r.cashtag||'';
     (r.requests||[]).forEach(function(q){ var was = lastReqStatus[q.id]; if(was==='pending' && q.status!=='pending'){
       closeSheet();
       if(q.status==='denied') declined(q);
@@ -135,6 +135,7 @@
     S.requests = r.requests||[];
     var sig = JSON.stringify([r.me, r.categories, r.games, r.pulls, r.requests]);
     if(force || sig!==S.sig){ S.sig = sig; if(!S.busy) paint(); else paintBal(); }
+    if(window.HRBattle) HRBattle.notice(S.battle);          // a full lobby pulls the player into the arena from any tab
     schedule();
   }
   function pendingReq(){ return S.requests.find(function(q){ return q.status==='pending'; }); }
@@ -145,7 +146,8 @@
   var IC = { packs:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg>',
     cards:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="4" y="3" width="12" height="17" rx="2"/><path d="M8 21h10a2 2 0 002-2V7"/></svg>',
     refer:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="9" width="18" height="12" rx="2"/><path d="M3 13h18M12 9v12M12 9c-2-5-7-3-5 0M12 9c2-5 7-3 5 0"/></svg>',
-    account:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>' };
+    account:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>',
+    battle:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3h3l9 9-3 3-9-9zM20 3h-3l-9 9 3 3 9-9zM7 15l-3 3M9 17l-3 3M17 15l3 3M15 17l3 3"/></svg>' };
   function paintBal(){ var b = document.getElementById('balv'); if(b && S.me) b.textContent = money(S.me.credits_cents); }
   function paint(){
     if(!S.me) return; S.view = 'main';
@@ -154,7 +156,7 @@
     if(TEST) h += '<div class="testbar"><div><button id="t_back">'+(S.me.demo?'‹ Exit demo':'‹ Staff page')+'</button>'+(S.me.demo?'DEMO MODE · BIG HITS 10× EASIER · NOT REAL':'TEST MODE · NOT REAL MONEY')+' <button id="t_add">+ Test money</button><button id="t_reset">Reset</button></div></div>';
     else if(S.me.is_beta) h += '<div class="testbar"><div>BETA TESTER · TEST MONEY ONLY <button id="t_add">+ Test money</button></div></div>';
     h += '<div class="top"><div class="brand"><img src="logo.svg?v=2" alt=""><span class="wm">HOUSE <em>RIPS</em></span></div><div class="bal"><b id="balv">'+money(S.me.credits_cents)+'</b><button id="addf" aria-label="Add funds">+</button></div></div><main id="main"></main>';
-    h += '<nav class="nav"><div>'+['packs','cards','refer','account'].map(function(t){ return '<button data-tab="'+t+'" class="'+(S.tab===t?'on':'')+'">'+IC[t]+(t==='packs'?'Packs':t==='cards'?'My Cards':t==='refer'?'Refer':'Account')+(t==='cards'&&open?'<span class="dot">'+open+'</span>':'')+'</button>'; }).join('')+'</div></nav>';
+    h += '<nav class="nav"><div>'+(S.battleOn || TEST || S.battle ? ['packs','battle','cards','refer','account'] : ['packs','cards','refer','account']).map(function(t){ return '<button data-tab="'+t+'" class="'+(S.tab===t?'on':'')+'">'+IC[t]+(t==='packs'?'Packs':t==='battle'?'Battle':t==='cards'?'My Cards':t==='refer'?'Refer':'Account')+(t==='cards'&&open?'<span class="dot">'+open+'</span>':'')+'</button>'; }).join('')+'</div></nav>';
     var y = window.scrollY; app.innerHTML = h;
     app.querySelectorAll('.nav button').forEach(function(b){ b.onclick = function(){ S.tab = b.dataset.tab; S.game = null; S.hist = null; S.bulk = null; paint(); window.scrollTo(0,0); if(S.tab==='account') loadHist(); if(S.tab==='refer') loadRef(); }; });
     document.getElementById('addf').onclick = S.me.is_beta ? testAdd : openAddFunds;
@@ -162,6 +164,7 @@
     if(TEST){ document.getElementById('t_back').onclick = function(){ location.href = S.me.demo ? './' : '../rips-staff.html#packs'; }; document.getElementById('t_add').onclick = testAdd; document.getElementById('t_reset').onclick = testReset; }
     var m = document.getElementById('main');
     if(S.tab==='packs'){ if(S.game && game(S.game)) paintGame(m, game(S.game)); else { S.game = null; paintPacks(m); } }
+    else if(S.tab==='battle' && window.HRBattle) HRBattle.home(m);
     else if(S.tab==='cards') paintCards(m); else if(S.tab==='refer') paintRefer(m); else paintAccount(m);
     window.scrollTo(0, y);
   }
@@ -361,7 +364,7 @@
 
   /* ------------------------------------------------------------ account */
   async function loadHist(){ var r = await rpc('rips_history', {p_token:S.token}); if(r && r.ok){ S.hist = r; if(S.tab==='account' && !S.busy) paint(); } }
-  var KIND = { referral:'Referral bucks', load:'Added funds', buy:'Packs', buyback:'Sold back', cashout:'Cash out', fee:'Cash out fee', test:'Test money', gift:'Gift credits' };
+  var KIND = { referral:'Referral bucks', load:'Added funds', buy:'Packs', buyback:'Sold back', cashout:'Cash out', fee:'Cash out fee', test:'Test money', gift:'Gift credits', refund:'Refund' };
   function paintAccount(m){
     var pr = pendingReq();
     var h = '<button class="btn" id="ac_feat" style="width:100%;margin-bottom:12px;border-color:var(--gold);color:var(--gold)">Request a feature</button><div class="sec"><h2>Your account</h2><div style="font-size:20px;font-weight:800">'+esc(S.me.name)+'</div><div style="color:var(--mute)">'+(S.me.is_test?'Staff test account':esc(String(S.me.phone).replace(/^(\d{3})(\d{3})(\d{4})$/, '($1) $2-$3')))+'</div>'+(S.me.is_test ? '' : '<div style="color:var(--mute);display:flex;align-items:center;gap:8px;flex-wrap:wrap">'+(S.me.email ? esc(S.me.email) : '<span style="color:var(--gold)">No email on file</span>')+'<button class="lnkb" id="ac_email">'+(S.me.email?'Change':'Add email')+'</button></div>')+'<div style="font-size:34px;font-weight:900;color:var(--good);margin:10px 0 2px;font-variant-numeric:tabular-nums">'+money(S.me.credits_cents)+'</div><div style="color:var(--mute);font-size:13px;margin-bottom:12px">'+(S.me.is_beta ? 'Beta test money. Not real, and it cannot be cashed out.' : 'Credits never expire.')+'</div>'+
@@ -512,6 +515,6 @@
     refresh(true).then(function(){ if(!S.me) return; autoSold(); if(!S.me.is_test) cardReturn(); });
   }
   if('serviceWorker' in navigator){ try{ navigator.serviceWorker.register('sw.js', {scope:'./'}); }catch(e){} }
-  window.HR = { S:S, refresh:refresh };
-  boot();
+  window.HR = { S:S, refresh:refresh, rpc:rpc, money:money, esc:esc, toast:toast, sheet:sheet, closeSheet:closeSheet, paint:paint, TEST:TEST };
+  var bs = document.createElement('script'); bs.src = 'battle.js?v=20261210a'; bs.onload = boot; bs.onerror = boot; document.body.appendChild(bs);   // the arena needs HR above, so it loads after this file
 })();
