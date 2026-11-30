@@ -119,20 +119,23 @@
   async function viewAsCustomer(){ var r = await rpc('rips_staff_test_session'); if(r && r.ok){ try{ localStorage.setItem('hr_test_token', r.token); }catch(e){} window.open('houserips/?test=1', '_blank'); } else toast((r&&r.error)||'Failed'); }
 
   /* ---------------------------------------------------------------- builder */
-  function payload(g, over){ return Object.assign({ id:g.id, name:g.name, category_id:g.category_id, art_url:g.art_url, art_style:g.art_style||'chest-gold', house_pct:g.house_pct, rate_pcm:g.rate_pcm, reveals:g.reveals, status:g.status }, over||{}); }
+  function payload(g, over){ return Object.assign({ id:g.id, name:g.name, category_id:g.category_id, art_url:g.art_url, art_style:g.art_style||'chest-gold', shares:g.shares||RipsMath.DEFAULT_SHARES, house_pct:g.house_pct, rate_pcm:g.rate_pcm, reveals:g.reveals, status:g.status }, over||{}); }
   async function saveGame(g, over, quiet){ var r = await rpc('rips_staff_game_save', {p_game:payload(g, over)}); if(r && r.game){ var i = A.data.games.findIndex(function(x){ return x.id===g.id; }); if(i>=0) A.data.games[i] = r.game; } if(!r || !r.ok) toast((r&&r.error)||'Could not save'); else if(!quiet) toast('Saved'); A.sig = ''; paint(); return r; }
   function previewHtml(g, h, r){
-    var d = RipsMath.describe(g.cards, h, r), live = RipsMath.tierOdds(g.cards, Number(g.surplus_cents)), hasG = d.pool.gq>0;
-    if(d.pool.n<=0) return '<div class="empty">'+(hasG?'Grail is in. Now add the other cards to see the pack price.':'Start by adding the grail.')+'</div>';
+    var sh = g.shares||RipsMath.DEFAULT_SHARES, d = RipsMath.describe(g.cards, h, r, sh), live = RipsMath.tierOdds(g.cards, Number(g.surplus_cents), sh), hasG = d.pool.gq>0, nJ = d.pool.t.grand.list.length;
+    if(d.pool.sact<=0) return '<div class="empty">'+(hasG?'Grail is in. Now add the other cards to see the pack price.':'Start by adding the grail.')+'</div>';
     return '<div class="row" style="align-items:flex-end"><div class="grow"><small class="note">PACK PRICE</small><div class="price">'+money(d.price_cents)+'</div></div><div style="text-align:right"><small class="note">AVERAGE PULL</small><div style="font-size:20px;font-weight:800">'+money(d.avg_pull_cents)+'</div></div></div>'+
-      '<div class="kpis" style="margin-top:12px"><div class="kpi"><b>'+Math.round(d.margin_if_keep*100)+'%</b><small>House keeps if every card is kept</small></div><div class="kpi"><b>'+Math.round(d.margin_if_sell*100)+'%</b><small>House keeps if every card is sold back</small></div><div class="kpi"><b>'+(hasG?'1 in '+d.grail_every.toLocaleString():'—')+'</b><small>Projected grail rate</small></div></div>'+
-      '<div class="odds" style="margin-top:14px"><b></b><b class="note">TIER</b><b class="note">NOW</b><b class="note">CARDS</b>'+TIERS.map(function(t){ var q = d.pool.tiers[t]; if(!q && t!=='grand') return ''; return '<i style="background:'+TC[t]+'"></i><span>'+(t==='grand'?TL[t]:'<button class="lnk" data-tier="'+t+'">'+TL[t]+' ✎</button>')+'</span><b>'+(t==='grand'&&!hasG?'none':pct(live[t]))+'</b><span class="note">'+q+'</span>'; }).join('')+'</div><p class="note" style="margin:8px 0 0">Tap Floor, Mid Tier or Legendary to set the percentage you want. It works out how many of each card to add.</p>'+
-      (hasG && d.pool.glist.length>1 ? '<p class="note" style="margin:10px 0 0">This pack has '+d.pool.glist.length+' jackpot cards. When the jackpot hits, pricier ones are rarer (a card worth twice as much is half as likely). Average jackpot: <b>'+money(d.grail_avg_cents)+'</b>.</p>' : '')+
-      (hasG ? '<p class="note" style="margin:10px 0 0">Grail chance slides from '+pct(d.odds_start.grand)+' (no spare profit) up to '+pct(d.odds_max.grand)+' (spare profit covers the grail). Customers see the live number. The "1 in '+d.grail_every.toLocaleString()+'" figure is a long-run projection only: any single grail can come much sooner or take many times longer.</p>' : '<p class="note" style="margin:10px 0 0;color:var(--bad)">No grail in stock. Add one to switch the grail tier back on.</p>');
+      '<div class="kpis" style="margin-top:12px"><div class="kpi"><b>'+Math.round(d.margin_if_keep*100)+'%</b><small>House keeps, long run</small></div><div class="kpi"><b>'+(hasG?'1 in '+d.grail_every.toLocaleString():'—')+'</b><small>Projected grail rate</small></div><div class="kpi"><b>'+(hasG?money(d.grail_avg_cents):'—')+'</b><small>Average jackpot</small></div></div>'+
+      '<div class="odds" style="margin-top:14px;grid-template-columns:auto 1fr auto auto auto"><b></b><b class="note">TIER</b><b class="note">CHANCE</b><b class="note">AVG CARD</b><b class="note">STOCK</b>'+TIERS.map(function(t){ var q = d.pool.stock[t], has = d.pool.t[t].list.length>0; if(!has && t!=='grand' && !(sh[t]>0)) return '';
+        return '<i style="background:'+TC[t]+'"></i><span>'+(t==='grand'?TL[t]:'<button class="lnk" data-tier="'+t+'">'+TL[t]+' ✎</button>')+'</span><b>'+(t==='grand' ? (hasG?pct(live[t]):'none') : (has ? pct(live[t]) : '<span style="color:var(--bad)">no cards</span>'))+'</b><span class="note">'+(has?money(d.tier_avg_cents[t]):'—')+'</span><span class="note">'+q+'</span>'; }).join('')+'</div>'+
+      '<p class="note" style="margin:8px 0 0">Tap Floor, Mid Tier or Legendary to set its percentage. Quantity is only stock: it never changes the odds. Inside each tier the cheapest card hits most (a card worth twice as much is half as likely).'+(NG_EMPTY(d, sh) ? ' <span style="color:var(--gold)">A tier with a percentage has no cards in stock, so its share is being spread over the other tiers.</span>' : '')+'</p>'+
+      (hasG && nJ>1 ? '<p class="note" style="margin:10px 0 0">This pack has '+nJ+' jackpot cards. When the jackpot hits, pricier ones are rarer.</p>' : '')+
+      (hasG ? '<p class="note" style="margin:10px 0 0">Grail chance slides from '+pct(d.odds_start.grand)+' (no spare profit) up to '+pct(d.odds_max.grand)+' (spare profit covers the top grail). Customers see the live number. "1 in '+d.grail_every.toLocaleString()+'" is a long-run projection only: any single grail can come much sooner or take many times longer. When customers sell cards back, the extra profit raises the grail chance, so the house share stays near '+h+'% over time.</p>' : '<p class="note" style="margin:10px 0 0;color:var(--bad)">No grail in stock. Add one to switch the grail tier back on.</p>');
   }
+  function NG_EMPTY(d, sh){ return ['floor','mid','legendary'].some(function(t){ return sh[t]>0 && !d.pool.t[t].list.length; }); }
   function paintBuilder(b, g){
     var d = A.data, profit = Number(g.sales_cents)-Number(g.payout_cents), noCards = !g.cards.length;
-    var shares = RipsMath.grailShares(g.cards), nGrand = g.cards.filter(function(c){ return c.tier==='grand' && c.qty>0; }).length;
+    var shares = RipsMath.tierShares(g.cards, g.shares), inTier = {}; g.cards.forEach(function(c){ if(c.qty>0) inTier[c.tier] = (inTier[c.tier]||0)+1; });
     var h = '<button class="btn sm" id="b_back" style="margin-bottom:10px">‹ All packs</button>';
     h += '<div class="sec"><div class="row" style="align-items:flex-start"><button class="art" id="b_art" style="width:124px;height:124px;border:0">'+HRArt.html(g.art_url, g.art_style)+'</button><div class="grow"><label class="fld"><span>PACK NAME</span><input id="b_name" value="'+esc(g.name)+'" maxlength="40"></label><label class="fld" style="margin:0"><span>CATEGORY</span><select id="b_cat">'+d.categories.map(function(c){ return '<option value="'+c.id+'" '+(String(c.id)===String(g.category_id)?'selected':'')+'>'+esc(c.name)+'</option>'; }).join('')+'</select></label></div></div>'+
       '<p class="note" style="margin:10px 0 6px">Tap the picture to upload the card that shows on the pack. Then pick how it is displayed:</p><div class="styles">'+Object.keys(HRArt.THEMES).map(function(k){ return '<button class="sty '+((g.art_style||'chest-gold')===k?'on':'')+'" data-sty="'+k+'"><div>'+HRArt.html(g.art_url, k)+'</div><small>'+HRArt.THEMES[k].name+'</small></button>'; }).join('')+'</div>'+
@@ -141,7 +144,7 @@
       '<label class="fld" style="margin-top:14px"><span>HOUSE KEEPS: <b id="b_hv" style="color:var(--ink)">'+g.house_pct+'%</b> of every dollar spent on this pack</span><input type="range" class="sl" id="b_house" min="0" max="95" step="1" value="'+g.house_pct+'"></label>'+
       '<label class="fld" style="margin:0"><span>GRAIL FUNDING: <b id="b_rv" style="color:var(--ink)">'+(g.rate_pcm/1000).toFixed(3)+'%</b> of each pack is set aside for the grail</span><input type="range" class="sl" id="b_rate" min="1" max="500" step="1" value="'+g.rate_pcm+'"></label></div>';
     h += '<div class="sec"><h2>Cards in this pack</h2>'+(noCards?'<p class="note" style="margin-top:0">Step 1: add the grail. Then add the rest and watch the price settle where you want it.</p>':'')+'<div class="row" style="margin-bottom:6px"><button class="btn gold grow" id="b_add">+ Add '+(noCards?'the grail':'a card')+'</button>'+(noCards?'':'<button class="btn grow" id="b_plan">Auto-plan this pack</button>')+'</div>'+
-      g.cards.map(function(c){ return '<div class="li"><div class="ph">'+img(c.photo_url)+'</div><div class="grow"><span class="pill" style="--tc:'+TC[c.tier]+'">'+TL[c.tier]+'</span> <b>'+money(c.value_cents)+'</b>'+(c.tier==='grand' && c.qty>0 && nGrand>1 ? ' <small class="note">'+Math.round((shares[c.id]||0)*100)+'% of jackpots</small>' : '')+'<br><small>'+esc(c.name||'')+(c.name?' · ':'')+'Buyback '+c.buyback_pct+'% ('+money(c.buyback_cents)+') · Qty <b style="color:'+(c.qty>0?'var(--ink)':'var(--bad)')+'">'+c.qty+'</b></small></div><button class="btn sm" data-ed="'+c.id+'">Edit</button></div>'; }).join('')+'</div>';
+      g.cards.map(function(c){ return '<div class="li"><div class="ph">'+img(c.photo_url)+'</div><div class="grow"><span class="pill" style="--tc:'+TC[c.tier]+'">'+TL[c.tier]+'</span> <b>'+money(c.value_cents)+'</b>'+(c.qty>0 && inTier[c.tier]>1 ? ' <small class="note">'+Math.round((shares[c.id]||0)*100)+'% of '+(c.tier==='grand'?'jackpots':TL[c.tier].toLowerCase()+' hits')+'</small>' : '')+'<br><small>'+esc(c.name||'')+(c.name?' · ':'')+'Buyback '+c.buyback_pct+'% ('+money(c.buyback_cents)+') · Qty <b style="color:'+(c.qty>0?'var(--ink)':'var(--bad)')+'">'+c.qty+'</b></small></div><button class="btn sm" data-ed="'+c.id+'">Edit</button></div>'; }).join('')+'</div>';
     h += '<div class="sec"><h2>Ways customers can open it</h2><div class="chips" style="margin:0">'+REVEALS.map(function(r){ return '<button class="chip '+(g.reveals.indexOf(r[0])>=0?'on':'')+'" data-rv="'+r[0]+'">'+r[1]+'</button>'; }).join('')+'</div></div>';
     h += '<div class="sec"><h2>This pack so far (real play only)</h2><div class="kpis"><div class="kpi"><b>'+g.opened+'</b><small>Packs opened</small></div><div class="kpi"><b>'+money(g.sales_cents)+'</b><small>Sales</small></div><div class="kpi"><b>'+money(g.payout_cents)+'</b><small>Paid out in cards and buybacks</small></div><div class="kpi"><b>'+money(profit)+'</b><small>Profit</small></div><div class="kpi"><b>'+(Number(g.sales_cents)>0?Math.round(profit*100/Number(g.sales_cents))+'%':'—')+'</b><small>Actual margin</small></div><div class="kpi"><b>'+money(g.surplus_cents)+'</b><small>Spare profit above target</small></div></div>'+
       '<p class="note" style="margin:10px 0 0">Packs since last hit: '+TIERS.map(function(t){ return TL[t].split(' ')[0]+' '+(g.since[t]||0); }).join(' · ')+'</p></div>';
@@ -166,76 +169,68 @@
     document.getElementById('b_seed').onclick = async function(){ if(!confirm('Publish the current seed so past pulls can be verified, and start a fresh one?')) return; var r = await rpc('rips_staff_rotate_seed', {p_game:g.id}); toast(r && r.ok ? 'New seed started' : ((r&&r.error)||'Failed')); load(true); };
     document.getElementById('b_del').onclick = async function(){ if(!confirm('Delete "'+g.name+'"? Customers will no longer see it.')) return; var r = await rpc('rips_staff_game_delete', {p_game:g.id}); if(r && r.ok){ A.game = null; toast('Deleted'); } else toast((r&&r.error)||'Failed'); load(true); };
   }
-  /* Set the share of pulls each tier should get; work out the card quantities that hit it. */
-  function tierPlan(g, want){
-    var T = ['floor','mid','legendary'], cur = {}, cards = {};
-    T.forEach(function(t){ cards[t] = g.cards.filter(function(c){ return c.tier===t; }); cur[t] = cards[t].reduce(function(a,c){ return a+c.qty; }, 0); });
-    var act = T.filter(function(t){ return want[t]>0; });
-    if(!act.length) return { error:'Set at least one tier above 0%.' };
-    if(act.some(function(t){ return !cards[t].length; })) return { error:'Add at least one card to a tier before giving it a percentage.' };
-    if(Math.abs(T.reduce(function(a,t){ return a+want[t]; }, 0)-100) > 0.01) return { error:'The three percentages must add up to 100.' };
-    var N = Math.max(1, Math.ceil(Math.max.apply(null, act.map(function(t){ return cur[t]/(want[t]/100); })))), q = {}, ok = false;
-    for(var i=0;i<4000 && !ok;i++, N++){ ok = true; T.forEach(function(t){ q[t] = Math.round(N*want[t]/100); if(want[t]>0 && (q[t]<cur[t] || q[t]<1)) ok = false; }); }
-    if(!ok) return { error:'Could not find whole-card quantities for those numbers. Try rounder percentages.' };
-    var out = {}, rows = [];
-    T.forEach(function(t){ var cs = cards[t], tot = cur[t], left = q[t];
-      var base = cs.map(function(c){ var share = tot>0 ? q[t]*c.qty/tot : q[t]/cs.length; return { c:c, n:Math.max(want[t]>0?c.qty:0, Math.floor(share)), f:share-Math.floor(share) }; });
-      left -= base.reduce(function(a,x){ return a+x.n; }, 0);
-      base.slice().sort(function(a,b){ return b.f-a.f; }).forEach(function(x){ if(left>0){ x.n++; left--; } });
-      for(var k=0; left<0 && k<base.length*3; k++){ var x = base[k%base.length]; if(x.n>(want[t]>0?x.c.qty:0)){ x.n--; left++; } }
-      base.forEach(function(x){ out[x.c.id] = x.n; rows.push({ c:x.c, n:x.n }); }); });
-    var after = g.cards.map(function(c){ return Object.assign({}, c, { qty: out[c.id]!==undefined ? out[c.id] : c.qty }); });
-    return { qty:out, rows:rows, price:RipsMath.packPrice(after, g.house_pct, g.rate_pcm), total:rows.reduce(function(a,r){ return a+r.n; }, 0) };
-  }
+  /* Set the share of pulls each tier gets. */
+  function pctIn(v){ return Math.round((parseFloat(v)||0)*100); }
   function tierTool(g, focus){
-    var T = ['floor','mid','legendary'], n = g.cards.filter(function(c){ return c.tier!=='grand'; }).reduce(function(a,c){ return a+c.qty; }, 0), want = {};
-    T.forEach(function(t){ var q = g.cards.filter(function(c){ return c.tier===t; }).reduce(function(a,c){ return a+c.qty; }, 0); want[t] = n>0 ? Math.round(q*1000/n)/10 : 0; });
-    var m = modal('<h3>Set tier percentages</h3><p class="note">Share of non-grail pulls for each tier. They must add up to 100.</p><div class="three">'+T.map(function(t){ return '<label class="fld"><span style="color:'+TC[t]+'">'+TL[t].toUpperCase()+' %</span><input inputmode="decimal" data-w="'+t+'" value="'+want[t]+'"></label>'; }).join('')+'</div><div id="tt_out"></div><div class="row"><button class="btn grow" id="tt_cancel">Cancel</button><button class="btn gold grow" id="tt_apply" disabled>Apply new numbers</button></div>');
-    var plan = null, out = m.querySelector('#tt_out'), ap = m.querySelector('#tt_apply');
+    var T = ['floor','mid','legendary'], sh = Object.assign({}, g.shares||RipsMath.DEFAULT_SHARES);
+    var m = modal('<h3>Set tier percentages</h3><p class="note">Share of pulls for each tier (the grail has its own sliding chance on top). They must add up to 100.</p><div class="three">'+T.map(function(t){ return '<label class="fld"><span style="color:'+TC[t]+'">'+TL[t].toUpperCase()+' %</span><input inputmode="decimal" data-w="'+t+'" value="'+(sh[t]/100)+'"></label>'; }).join('')+'</div><div id="tt_out"></div><div class="row"><button class="btn grow" id="tt_cancel">Cancel</button><button class="btn gold grow" id="tt_apply" disabled>Apply new numbers</button></div>');
+    var out = m.querySelector('#tt_out'), ap = m.querySelector('#tt_apply'), want = null;
     function calc(){
-      m.querySelectorAll('[data-w]').forEach(function(i){ want[i.dataset.w] = parseFloat(i.value)||0; });
-      plan = tierPlan(g, want); ap.disabled = !!plan.error;
-      if(plan.error){ var sum = T.reduce(function(a,t){ return a+want[t]; }, 0); out.innerHTML = '<p class="note" style="color:var(--bad)">'+esc(plan.error)+' (now '+(Math.round(sum*10)/10)+'%)</p>'; return; }
-      out.innerHTML = plan.rows.map(function(r){ var d = r.n-r.c.qty; return '<div class="li"><div class="ph" style="width:34px;height:48px">'+img(r.c.photo_url)+'</div><div class="grow"><span class="pill" style="--tc:'+TC[r.c.tier]+'">'+TL[r.c.tier]+'</span> <b>'+money(r.c.value_cents)+'</b><br><small>'+esc(r.c.name||'')+'</small></div><div style="text-align:right"><b>'+r.c.qty+' → '+r.n+'</b><br><small style="color:'+(d>0?'var(--good)':d<0?'var(--bad)':'var(--mute)')+'">'+(d>0?'add '+d:d<0?'remove '+(-d):'no change')+'</small></div></div>'; }).join('')+
-        '<p class="note" style="margin:10px 0">'+plan.total+' non-grail cards in the pack. Pack price becomes <b style="color:var(--gold)">'+money(plan.price)+'</b> (now '+money(g.price_cents)+').</p>';
+      want = {}; m.querySelectorAll('[data-w]').forEach(function(i){ want[i.dataset.w] = pctIn(i.value); });
+      var sum = want.floor+want.mid+want.legendary, bad = sum!==10000 || T.some(function(t){ return want[t]<0; });
+      ap.disabled = bad;
+      if(bad){ out.innerHTML = '<p class="note" style="color:var(--bad)">The three percentages must add up to 100 (now '+(sum/100)+'%).</p>'; return; }
+      var d = RipsMath.describe(g.cards, g.house_pct, g.rate_pcm, want), sp = RipsMath.tierShares(g.cards, want);
+      out.innerHTML = T.map(function(t){ var cs = g.cards.filter(function(c){ return c.tier===t && c.qty>0; }).sort(function(a,b){ return a.value_cents-b.value_cents; });
+          return '<div class="sec" style="margin:0 0 8px;border-left:4px solid '+TC[t]+';padding:10px 12px"><b style="color:'+TC[t]+'">'+TL[t]+' · '+(want[t]/100)+'% of pulls</b>'+(cs.length ? cs.map(function(c){ return '<div class="row" style="margin-top:4px"><span class="grow">'+money(c.value_cents)+' <small class="note">'+esc(c.name||'')+'</small></span><b>'+pct(want[t]/10000*(sp[c.id]||0))+'</b></div>'; }).join('') : '<div class="note" style="margin-top:4px;color:'+(want[t]>0?'var(--gold)':'var(--mute)')+'">'+(want[t]>0?'No cards in stock yet. Its share is spread over the other tiers until you add one.':'No cards.')+'</div>')+'</div>'; }).join('')+
+        '<p class="note" style="margin:6px 0 10px">Pack price becomes <b style="color:var(--gold)">'+(d.price_cents?money(d.price_cents):'—')+'</b> (now '+money(g.price_cents)+').</p>';
     }
     m.querySelectorAll('[data-w]').forEach(function(i){ i.oninput = calc; if(i.dataset.w===focus) setTimeout(function(){ i.focus(); i.select(); }, 50); }); calc();
     m.querySelector('#tt_cancel').onclick = closeModal;
-    ap.onclick = async function(){ if(!plan || plan.error) return; ap.disabled = true; var r = await rpc('rips_staff_qty_apply', {p_game:g.id, p_qty:plan.qty}); if(r && r.ok){ closeModal(); toast('Applied. Pack price is now '+money(r.game.price_cents)); load(true); } else { ap.disabled = false; toast((r&&r.error)||'Failed'); } };
+    ap.onclick = async function(){ ap.disabled = true; closeModal(); var r = await saveGame(g, {shares:want}, true); if(r && r.ok) toast('Applied. Pack price is now '+money(r.game.price_cents)); load(true); };
   }
-  /* Pack planner: from the card values and the pack price you want, sort the cards into
-     tiers, say how many of each to load, and list what is still missing. */
+  /* Pack planner: from the card values, the pack price you want and the tier percentages,
+     sort the cards into tiers, set the jackpot funding, and list what is still missing. */
   function planTool(g){
     var saved = {}; try{ saved = JSON.parse(localStorage.getItem('hr_plan_'+g.id)||'{}'); }catch(e){}
-    var m = modal('<h3>Auto-plan this pack</h3><p class="note">Enter the pack price you want. It sorts your cards into tiers, tells you how many of each to load, and what you still need to add.</p><div class="three"><label class="fld"><span>PACK PRICE FROM ($)</span><input id="pl_lo" inputmode="decimal" value="'+(saved.lo||'2.00')+'"></label><label class="fld"><span>TO ($)</span><input id="pl_hi" inputmode="decimal" value="'+(saved.hi||'5.00')+'"></label><label class="fld"><span>CARDS IN THE PACK</span><input id="pl_n" inputmode="numeric" value="'+(saved.n||200)+'"></label></div><div id="pl_out"></div><div class="row"><button class="btn grow" id="pl_cancel">Cancel</button><button class="btn gold grow" id="pl_apply">Apply</button></div>');
+    var sh0 = g.shares||RipsMath.DEFAULT_SHARES, T = ['floor','mid','legendary'];
+    var m = modal('<h3>Auto-plan this pack</h3><p class="note">Enter the pack price you want and the share of pulls for each tier. It sorts your cards into tiers, says what each tier\'s cards should be worth, and what you still need to add.</p>'+
+      '<div class="three"><label class="fld"><span>PACK PRICE FROM ($)</span><input id="pl_lo" inputmode="decimal" value="'+(saved.lo||'2.00')+'"></label><label class="fld"><span>TO ($)</span><input id="pl_hi" inputmode="decimal" value="'+(saved.hi||'5.00')+'"></label><label class="fld"><span>PACKS YOU EXPECT TO SELL</span><input id="pl_n" inputmode="numeric" value="'+(saved.n||200)+'"></label></div>'+
+      '<div class="three">'+T.map(function(t){ return '<label class="fld"><span style="color:'+TC[t]+'">'+TL[t].toUpperCase()+' %</span><input inputmode="decimal" data-ps="'+t+'" value="'+((saved.sh&&saved.sh[t]!=null?saved.sh[t]:sh0[t])/100)+'"></label>'; }).join('')+'</div>'+
+      '<div id="pl_out"></div><div class="row"><button class="btn grow" id="pl_cancel">Cancel</button><button class="btn gold grow" id="pl_apply">Apply</button></div>');
     var q = function(x){ return m.querySelector(x); }, plan = null;
     function calc(){
-      var lo = cents(q('#pl_lo').value), hi = cents(q('#pl_hi').value), n = parseInt(q('#pl_n').value,10)||200;
-      if(!(lo>0) || !(hi>=lo)){ q('#pl_out').innerHTML = '<p class="note" style="color:var(--bad)">Enter a price range, lowest first.</p>'; q('#pl_apply').disabled = true; plan = null; return; }
-      try{ localStorage.setItem('hr_plan_'+g.id, JSON.stringify({lo:q('#pl_lo').value, hi:q('#pl_hi').value, n:n})); }catch(e){}
-      plan = RipsMath.plan({cards:g.cards, lo:lo, hi:hi, house_pct:g.house_pct, size:n}); q('#pl_apply').disabled = false;
+      var lo = cents(q('#pl_lo').value), hi = cents(q('#pl_hi').value), n = parseInt(q('#pl_n').value,10)||200, sh = {}; m.querySelectorAll('[data-ps]').forEach(function(i){ sh[i.dataset.ps] = pctIn(i.value); });
+      plan = null; q('#pl_apply').disabled = true;
+      if(!(lo>0) || !(hi>=lo)){ q('#pl_out').innerHTML = '<p class="note" style="color:var(--bad)">Enter a price range, lowest first.</p>'; return; }
+      var p = RipsMath.plan({cards:g.cards, lo:lo, hi:hi, house_pct:g.house_pct, size:n, shares:sh});
+      if(!p.ok){ q('#pl_out').innerHTML = '<p class="note" style="color:var(--bad)">'+esc(p.error)+' (now '+((sh.floor+sh.mid+sh.legendary)/100)+'%)</p>'; return; }
+      try{ localStorage.setItem('hr_plan_'+g.id, JSON.stringify({lo:q('#pl_lo').value, hi:q('#pl_hi').value, n:n, sh:sh})); }catch(e){}
+      plan = p; q('#pl_apply').disabled = false;
       var byId = {}; g.cards.forEach(function(c){ byId[c.id] = c; });
-      var h = '<div class="sec" style="margin:0 0 10px;border-color:'+(plan.in_range?'var(--good)':'var(--bad)')+'"><small class="note">PACK PRICE'+(plan.estimate?' (ESTIMATE)':'')+'</small><div class="price" style="font-size:34px;margin:2px 0 6px">'+money(plan.price_cents)+'</div><small class="note">'+plan.size+' cards + '+plan.tiers.grand.cards.length+' jackpot'+(plan.tiers.grand.cards.length===1?'':'s')+' · house keeps '+g.house_pct+'% · grail funding '+(plan.rate_pcm/1000).toFixed(3)+'%</small>'+
+      var h = '<div class="sec" style="margin:0 0 10px;border-color:'+(plan.in_range?'var(--good)':'var(--bad)')+'"><small class="note">PACK PRICE'+(plan.estimate?' (ESTIMATE)':'')+'</small><div class="price" style="font-size:34px;margin:2px 0 6px">'+money(plan.price_cents)+'</div><small class="note">House keeps '+g.house_pct+'% · grail funding '+(plan.rate_pcm/1000).toFixed(3)+'% (about 1 in '+Math.round(100000/plan.rate_pcm).toLocaleString()+', projected)</small>'+
         plan.notes.map(function(x){ return '<p class="note" style="color:var(--bad);margin:8px 0 0">'+esc(x)+'</p>'; }).join('')+(plan.estimate?'<p class="note" style="margin:8px 0 0">The price is an estimate until you add the missing cards below.</p>':'')+'</div>';
-      ['grand','legendary','mid','floor'].forEach(function(t){ var T = plan.tiers[t], rg = T.range;
-        h += '<div class="sec" style="margin:0 0 10px;border-left:4px solid '+TC[t]+'"><b style="color:'+TC[t]+';font-size:16px">'+TL[t]+'</b><div class="note" style="margin:2px 0 4px">'+(t==='grand' ? 'Cards worth '+money(rg[0])+' or more' : 'Cards worth '+money(rg[0])+' to '+money(rg[1])+' · load <b style="color:var(--ink)">'+T.qty+'</b> · '+pct(T.chance)+' of pulls')+'</div>'+
-          T.cards.map(function(r){ var c = byId[r.id], moved = c.tier!==t, d = r.qty-c.qty; return '<div class="li"><div class="ph" style="width:30px;height:42px">'+img(c.photo_url)+'</div><div class="grow"><b>'+money(r.value_cents)+'</b> <small>'+esc(c.name||'')+'</small>'+(moved?'<br><small style="color:var(--gold)">moves from '+TL[c.tier]+'</small>':'')+'</div><div style="text-align:right"><b>'+(t==='grand' ? 'qty '+r.qty : c.qty+' → '+r.qty)+'</b>'+(t!=='grand' && d!==0 ? '<br><small style="color:'+(d>0?'var(--good)':'var(--bad)')+'">'+(d>0?'add '+d:'remove '+(-d))+'</small>' : '')+'</div></div>'; }).join('')+
-          (T.need ? '<p class="note" style="margin:8px 0 0;color:var(--gold)"><b>Still needed:</b> '+(t==='grand' ? 'a jackpot card worth '+money(rg[0])+' or more.' : T.need+' card'+(T.need===1?'':'s')+' worth '+money(rg[0])+' to '+money(rg[1])+' each (around '+money(T.aim)+' is ideal). They can all be the same card or a mix.')+'</p>' : '')+'</div>'; });
+      ['grand','legendary','mid','floor'].forEach(function(t){ var X = plan.tiers[t]; if(X.off && !X.cards.length) return; var rg = X.range;
+        h += '<div class="sec" style="margin:0 0 10px;border-left:4px solid '+TC[t]+'"><b style="color:'+TC[t]+';font-size:16px">'+TL[t]+(t==='grand'||X.off?'':' · '+(X.share*100).toFixed(X.share*100%1?1:0)+'% of pulls')+'</b><div class="note" style="margin:2px 0 4px">'+
+          (X.off ? 'This tier is set to 0%, so these cards will not be pulled.' : t==='grand' ? 'Cards worth '+money(rg[0])+' or more. Sliding chance, pricier ones rarer.' : 'Best fit: cards worth '+money(rg[0])+' to '+money(rg[1])+', averaging about <b style="color:var(--ink)">'+money(X.aim)+'</b>'+(X.avg?' (yours average '+money(X.avg)+')':'')+'. Expect about '+X.stock+' pulls from this tier.')+'</div>'+
+          X.cards.map(function(r){ var c = byId[r.id], moved = c.tier!==t; return '<div class="li"><div class="ph" style="width:30px;height:42px">'+img(c.photo_url)+'</div><div class="grow"><b>'+money(r.value_cents)+'</b> <small>'+esc(c.name||'')+'</small>'+(moved?'<br><small style="color:var(--gold)">moves from '+TL[c.tier]+'</small>':'')+(t!=='grand'&&!X.off?'<br><small class="note">'+Math.round(r.share*100)+'% of this tier</small>':'')+'</div><div style="text-align:right"><b>bring '+r.qty+'</b>'+(c.qty!==r.qty?'<br><small class="note">have '+c.qty+'</small>':'')+'</div></div>'; }).join('')+
+          (X.need ? '<p class="note" style="margin:8px 0 0;color:var(--gold)"><b>Still needed:</b> '+(t==='grand' ? 'a jackpot card worth '+money(rg[0])+' or more.' : 'at least one card worth '+money(rg[0])+' to '+money(rg[1])+' (around '+money(X.aim)+' is ideal), with about '+X.stock+' copies in total.')+'</p>' : '')+'</div>'; });
       q('#pl_out').innerHTML = h;
-      q('#pl_apply').textContent = plan.assign.length ? (plan.estimate ? 'Apply to the cards I have' : 'Apply') : 'Nothing to apply yet';
+      q('#pl_apply').textContent = plan.estimate ? 'Apply to the cards I have' : 'Apply';
     }
-    ['#pl_lo','#pl_hi','#pl_n'].forEach(function(x){ q(x).oninput = calc; }); calc();
+    m.querySelectorAll('input').forEach(function(i){ i.oninput = calc; }); calc();
     q('#pl_cancel').onclick = closeModal;
-    q('#pl_apply').onclick = async function(){ if(!plan || !plan.assign.length) return; this.disabled = true;
-      var r = await rpc('rips_staff_plan_apply', {p_game:g.id, p_cards:plan.assign, p_rate_pcm:plan.rate_pcm});
+    q('#pl_apply').onclick = async function(){ if(!plan) return; this.disabled = true;
+      var r = await rpc('rips_staff_plan_apply', {p_game:g.id, p_cards:plan.assign, p_rate_pcm:plan.rate_pcm, p_shares:plan.shares});
       if(r && r.ok){ closeModal(); toast('Applied. Pack price is now '+money(r.game.price_cents)); load(true); } else { this.disabled = false; toast((r&&r.error)||'Run the newest database update first.'); } };
   }
   function cardForm(g, c){
     var isNew = !c, hasGrail = g.cards.some(function(x){ return x.tier==='grand'; }), lastBb = 80; try{ lastBb = Number(localStorage.getItem('hr_last_bb')||80); }catch(e){}
     var st = { photo: c ? c.photo_url : '', tier: c ? c.tier : (hasGrail ? 'auto' : 'grand') };
-    function autoTier(v){ var mx = g.cards.reduce(function(a,x){ return Math.max(a, x.value_cents); }, v), sv = null; try{ sv = JSON.parse(localStorage.getItem('hr_plan_'+g.id)||'null'); }catch(e){}
-      var P = sv && cents(sv.lo)>0 && cents(sv.hi)>=cents(sv.lo) ? (cents(sv.lo)+cents(sv.hi))/2 : (g.price_cents>0 ? g.price_cents : mx/150),   // the planner's price range if set, else today's price
-          tG = Math.max(25*P, 0.2*mx); return v>=tG ? 'grand' : v>=5*P ? 'legendary' : v>=P ? 'mid' : 'floor'; }
+    function autoTier(v){ var sv = null; try{ sv = JSON.parse(localStorage.getItem('hr_plan_'+g.id)||'null'); }catch(e){}
+      var lo = sv && cents(sv.lo)>0 ? cents(sv.lo) : Math.max(100, Math.round((g.price_cents||350)*0.6)), hi = sv && cents(sv.hi)>=lo ? cents(sv.hi) : Math.max(lo, Math.round((g.price_cents||350)*1.4));
+      var p = RipsMath.plan({cards:g.cards.concat([{id:-1, value_cents:v, qty:1}]), lo:lo, hi:hi, house_pct:g.house_pct, size:200, shares:(sv&&sv.sh)||g.shares||RipsMath.DEFAULT_SHARES});
+      var a = p.ok ? p.assign.find(function(x){ return x.id===-1; }) : null; return a ? a.tier : 'floor'; }
     var m = modal('<h3>'+(isNew ? (hasGrail?'Add a card':'Add the grail') : 'Edit card')+'</h3><div class="row" style="align-items:flex-start;margin-bottom:10px"><div class="ph" id="c_ph" style="width:92px;height:128px">'+img(st.photo)+'</div><div class="grow"><button class="btn" id="c_cam" style="width:100%;margin-bottom:8px">Take photo</button><button class="btn" id="c_gal" style="width:100%">Choose from gallery</button></div></div>'+
       '<div class="note">TIER</div><div class="chips">'+(isNew?'<button class="chip '+(st.tier==='auto'?'on':'')+'" data-t="auto">Auto</button>':'')+TIERS.map(function(t){ return '<button class="chip '+(st.tier===t?'on':'')+'" data-t="'+t+'">'+TL[t]+'</button>'; }).join('')+'</div>'+
       '<label class="fld"><span>CARD NAME (OPTIONAL)</span><input id="c_name" maxlength="60" value="'+esc(c?c.name:'')+'"></label>'+
