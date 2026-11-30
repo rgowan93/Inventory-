@@ -365,6 +365,7 @@
   /* Add funds: two ways — at a card show (staff confirms), or by card through Square */
   async function openAddFunds(){
     var pr = pendingReq(); if(pr){ wireWaiting(sheet(waitingHtml(pr)), pr); return; }
+    if(!(S.cardInfo && S.cardInfo.on)){ openAddShow(); return; }   // card pay is off: only the card-show option exists, so skip the chooser
     var s = sheet('<h2>Add funds</h2><p>How do you want to add credits?</p><button class="btn way" id="af_show"><b>Reload at a card show</b><small>Pay staff at the House of Cards table. No fee.</small></button><button class="btn way" id="af_card" disabled><b>Pay by card now</b><small id="af_card_s">Checking…</small></button>');
     s.querySelector('#af_show').onclick = openAddShow;
     var info = await rpc('rips_card_info', {p_token:S.token}), cb = s.querySelector('#af_card'), cs = s.querySelector('#af_card_s'); if(!cb || !document.body.contains(cb)) return;
@@ -395,8 +396,9 @@
     return false;
   }
   async function cardReturn(){
-    var id = qs.get('paid'); if(id){ try{ history.replaceState(null, '', location.pathname); }catch(e){} toast('Checking your payment…'); await checkCard(id, 8, true); return; }
-    var info = await rpc('rips_card_info', {p_token:S.token}); if(info && info.ok) (info.pending||[]).slice(0, 3).forEach(function(p){ checkCard(p.id, 1, false); });
+    var id = qs.get('paid'); if(id){ try{ history.replaceState(null, '', location.pathname); }catch(e){} toast('Checking your payment…'); await checkCard(id, 8, true); var i2 = await rpc('rips_card_info', {p_token:S.token}); if(i2 && i2.ok) S.cardInfo = i2; return; }
+    var info = await rpc('rips_card_info', {p_token:S.token}); if(info && info.ok) S.cardInfo = info;
+    if(info && info.ok) (info.pending||[]).slice(0, 3).forEach(function(p){ checkCard(p.id, 1, false); });
   }
   function openAddShow(){
     var pr = pendingReq(); if(pr){ wireWaiting(sheet(waitingHtml(pr)), pr); return; }
