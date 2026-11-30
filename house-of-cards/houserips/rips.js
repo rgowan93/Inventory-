@@ -117,13 +117,13 @@
     if(!S.me) return; S.view = 'main';
     var open = S.pulls.filter(function(p){ return p.decision==='pending'; }).length;
     var h = '';
-    if(TEST) h += '<div class="testbar"><div>TEST MODE · NOT REAL MONEY <button id="t_add">+ Test money</button><button id="t_reset">Reset</button></div></div>';
+    if(TEST) h += '<div class="testbar"><div><button id="t_back">‹ Staff page</button>TEST MODE · NOT REAL MONEY <button id="t_add">+ Test money</button><button id="t_reset">Reset</button></div></div>';
     h += '<div class="top"><div class="brand"><img src="logo.svg?v=2" alt=""><span class="wm">HOUSE <em>RIPS</em></span></div><div class="bal"><b id="balv">'+money(S.me.credits_cents)+'</b><button id="addf" aria-label="Add funds">+</button></div></div><main id="main"></main>';
     h += '<nav class="nav"><div>'+['packs','cards','refer','account'].map(function(t){ return '<button data-tab="'+t+'" class="'+(S.tab===t?'on':'')+'">'+IC[t]+(t==='packs'?'Packs':t==='cards'?'My Cards':t==='refer'?'Refer':'Account')+(t==='cards'&&open?'<span class="dot">'+open+'</span>':'')+'</button>'; }).join('')+'</div></nav>';
     var y = window.scrollY; app.innerHTML = h;
     app.querySelectorAll('.nav button').forEach(function(b){ b.onclick = function(){ S.tab = b.dataset.tab; S.game = null; S.hist = null; S.bulk = null; paint(); window.scrollTo(0,0); if(S.tab==='account') loadHist(); if(S.tab==='refer') loadRef(); }; });
     document.getElementById('addf').onclick = openAddFunds;
-    if(TEST){ document.getElementById('t_add').onclick = testAdd; document.getElementById('t_reset').onclick = testReset; }
+    if(TEST){ document.getElementById('t_back').onclick = function(){ location.href = '../rips-staff.html#packs'; }; document.getElementById('t_add').onclick = testAdd; document.getElementById('t_reset').onclick = testReset; }
     var m = document.getElementById('main');
     if(S.tab==='packs'){ if(S.game && game(S.game)) paintGame(m, game(S.game)); else { S.game = null; paintPacks(m); } }
     else if(S.tab==='cards') paintCards(m); else if(S.tab==='refer') paintRefer(m); else paintAccount(m);

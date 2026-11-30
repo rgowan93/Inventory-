@@ -10,6 +10,7 @@
   var REVEALS = [['reel','Reel'],['wheel','Wheel'],['pick','Pick a Card'],['vault','Vault']];
   var A = { cred:null, tab:'queue', data:null, game:null, sig:'', busy:false, custs:null, custQ:'', seen:{}, seenF:{} };
   try{ A.cred = JSON.parse(localStorage.getItem('hoc_savedstaff')||'null'); }catch(e){}
+  if(/^#(queue|packs|customers|settings)$/.test(location.hash)) A.tab = location.hash.slice(1);   // e.g. coming back from "View as customer"
 
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
   function money(c){ c = Math.round(Number(c)||0); var n = Math.abs(c); return (c<0?'-':'')+'$'+Math.floor(n/100).toLocaleString('en-US')+'.'+String(n%100).padStart(2,'0'); }
