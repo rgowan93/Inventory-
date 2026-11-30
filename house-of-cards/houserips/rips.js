@@ -32,7 +32,9 @@
     g.cards.forEach(function(c){ if(c.qty>0){ t[c.tier] += c.qty; if(c.tier==='grand') gq += c.qty; else n += c.qty; } });
     var gp = n>0 ? g.grail_ppb/1e9 : 0, o = { n:n, gq:gq, grand:gp };
     ['floor','mid','legendary'].forEach(function(k){ o[k] = n>0 ? (1-gp)*t[k]/n : 0; });
-    o.card = function(c){ if(c.qty<=0 || n<=0) return 0; return c.tier==='grand' ? (gq>0 ? gp*c.qty/gq : 0) : (1-gp)*c.qty/n; };
+    var gW = 0, wOf = function(c){ return c.qty*Math.floor(1e12/Math.max(1, c.value_cents)); };   // pricier jackpots are rarer (weight = 1 / value)
+    g.cards.forEach(function(c){ if(c.qty>0 && c.tier==='grand') gW += wOf(c); });
+    o.card = function(c){ if(c.qty<=0 || n<=0) return 0; return c.tier==='grand' ? (gW>0 ? gp*wOf(c)/gW : 0) : (1-gp)*c.qty/n; };
     return o;
   }
 
