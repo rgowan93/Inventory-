@@ -143,26 +143,28 @@
       return '<button class="pack" data-g="'+g.id+'">'+(g.status!=='live'?'<span class="tag">'+esc(g.status.toUpperCase())+'</span>':(o.n<=0?'<span class="tag">SOLD OUT</span>':''))+'<div class="art">'+HRArt.html(g.art_url, g.art_style)+'</div><h3>'+esc(g.name)+'</h3><span class="price">'+money(g.price_cents)+'</span>'+(top?'<div class="top1">Top hit '+money(top.value_cents)+'</div>':'')+'</button>'; }).join('')+'</div>';
     m.innerHTML = h;
     m.querySelectorAll('.chip').forEach(function(b){ b.onclick = function(){ S.cat = b.dataset.cat===''?null:b.dataset.cat; paint(); }; });
-    m.querySelectorAll('.pack').forEach(function(b){ b.onclick = function(){ S.game = b.dataset.g; S.qty = 1; paint(); window.scrollTo(0,0); }; });
+    m.querySelectorAll('.pack').forEach(function(b){ b.onclick = function(){ S.game = b.dataset.g; S.qty = 1; S.rv = null; paint(); window.scrollTo(0,0); }; });
   }
   function paintGame(m, g){
-    var o = oddsOf(g), revs = g.reveals||['reel'], rv = pref('hr_reveal'); if(revs.indexOf(rv)<0) rv = revs[0];
+    var o = oddsOf(g), revs = g.reveals||['reel'], rv = revs.indexOf(S.rv)>=0 ? S.rv : null;   // nothing chosen until the customer picks
     var maxQ = Math.min(10, o.n), qtys = [1,3,5,10].filter(function(q){ return q<=Math.max(1,maxQ); }); if(S.qty>maxQ) S.qty = Math.max(1, qtys[qtys.length-1]||1);
     var total = g.price_cents*S.qty, can = o.n>0 && S.me.credits_cents>=total;
     var h = '<button class="back" id="g_back">‹ All packs</button><div class="hero"><div class="art">'+HRArt.html(g.art_url, g.art_style)+'</div><div><h1>'+esc(g.name)+'</h1><div class="p">'+money(g.price_cents)+'</div><small>'+Number(g.opened).toLocaleString()+' opened · '+o.n+' cards in the pack</small></div></div>';
+    h += '<div class="sec'+(rv?'':' need')+'" id="g_how"><h2>How do you want to open it?</h2><div class="opts">'+revs.map(function(k){ return '<button class="opt '+(k===rv?'on':'')+'" data-rv="'+k+'">'+Reveal.NAMES[k]+'</button>'; }).join('')+'</div></div>';
     h += '<div class="sec"><h2>Cards in this pack</h2><div class="cards">'+g.cards.map(function(c){ var out = c.qty<=0;
       return '<div class="cd'+(out?' out':'')+'" style="--tc:'+TC[c.tier]+'"><div class="tn">'+TL[c.tier]+'</div><div class="ph">'+cardPhoto(c.photo_url)+'</div><b>'+money(c.value_cents)+'</b><div class="ch">'+(out ? (c.tier==='grand'?'Restocking':'Out') : pct(o.card(c)))+'</div></div>'; }).join('')+'</div>'+
       '<div class="since">'+TIERS.filter(function(t){ return g.cards.some(function(c){ return c.tier===t; }); }).map(function(t){ return '<span style="--tc:'+TC[t]+'"><b>'+TL[t]+'</b> · '+Number(g.since[t]||0).toLocaleString()+' packs since last hit</span>'; }).join('')+'</div>'+
       (o.gq>0 ? '<p style="font-size:12px;color:var(--mute);margin:10px 0 0">Chances are live and change as the pack is played. The Grand chance moves between 0.001% and 0.5%.</p>' : '')+'</div>';
-    if(revs.length>1) h += '<div class="sec"><h2>How do you want to open it?</h2><div class="opts">'+revs.map(function(k){ return '<button class="opt '+(k===rv?'on':'')+'" data-rv="'+k+'">'+Reveal.NAMES[k]+'</button>'; }).join('')+'</div></div>';
     h += '<div class="sec"><h2>How many?</h2><div class="opts">'+qtys.map(function(q){ return '<button class="opt '+(q===S.qty?'on':'')+'" data-q="'+q+'">'+q+'</button>'; }).join('')+'</div></div>';
     h += '<div class="sec" style="font-size:12px;color:var(--mute)"><h2>Fair play</h2>Every pull is decided on our server from a locked seed before the animation starts. Seed fingerprint: <span style="word-break:break-all;color:var(--ink)">'+esc(g.seed_hash)+'</span></div><div style="height:70px"></div>';
-    h += '<div class="buybar"><div><button class="cta" id="g_buy" '+(o.n>0?'':'disabled')+'>'+(o.n<=0?'Sold out':can?'Buy now · '+money(total):'Add funds · need '+money(total))+'</button></div></div>';
+    h += '<div class="buybar"><div><button class="cta" id="g_buy" '+(o.n>0?'':'disabled')+'>'+(o.n<=0?'Sold out':!rv?'Choose how to open it':can?'Buy now · '+money(total):'Add funds · need '+money(total))+'</button></div></div>';
     m.innerHTML = h;
     document.getElementById('g_back').onclick = function(){ S.game = null; paint(); };
-    m.querySelectorAll('[data-rv]').forEach(function(b){ b.onclick = function(){ pref('hr_reveal', b.dataset.rv); paint(); }; });
+    m.querySelectorAll('[data-rv]').forEach(function(b){ b.onclick = function(){ S.rv = b.dataset.rv; paint(); }; });
     m.querySelectorAll('[data-q]').forEach(function(b){ b.onclick = function(){ S.qty = Number(b.dataset.q); paint(); }; });
-    document.getElementById('g_buy').onclick = function(){ if(!can){ openAddFunds(); return; } buy(g, S.qty, rv); };
+    document.getElementById('g_buy').onclick = function(){
+      if(!rv){ toast('Choose how you want to open it first'); var hw = document.getElementById('g_how'); hw.scrollIntoView({behavior:'smooth', block:'center'}); hw.classList.remove('nudge'); void hw.offsetWidth; hw.classList.add('nudge'); return; }
+      if(!can){ openAddFunds(); return; } buy(g, S.qty, rv); };
   }
 
   /* ------------------------------------------------------------ buy + reveal */

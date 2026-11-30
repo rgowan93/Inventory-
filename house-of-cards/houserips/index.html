@@ -235,16 +235,26 @@ svg.wheel{display:block;width:100%;height:100%;border:0;border-radius:50%;box-sh
 @keyframes tell{from{filter:brightness(1)}to{filter:brightness(1.5)}}
 @keyframes pop{from{transform:scale(.2);opacity:0}to{transform:scale(1);opacity:1}}
 @keyframes pulse{from{transform:scale(1)}to{transform:scale(1.07)}}
+.sec.need{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold),0 0 22px rgba(255,200,61,.25)}
+.sec.need h2{color:var(--gold)}
+.sec.nudge{animation:nudge .5s}
+@keyframes nudge{0%,100%{transform:translateX(0)}20%{transform:translateX(-9px)}40%{transform:translateX(9px)}60%{transform:translateX(-6px)}80%{transform:translateX(6px)}}
+#stage .hud{gap:8px}#stage .hud #st_count{margin-right:auto}#stage .hud #st_mute{font-size:12px;padding:7px 10px;color:var(--mute)}
+.ctl-n button{width:42px;height:44px}
+.cg{transform-box:view-box;transform-origin:100px 100px}
+.wheelwrap .pin{transform-origin:50% 0}
+.reel .t{will-change:transform}
+.reel{height:456px}.reel .strip{top:132px}.marker{top:116px;bottom:auto;height:224px}
 </style>
 </head>
 <body>
 <div id="app"></div>
 <div id="stage"><canvas id="fx"></canvas><div class="hud"><span id="st_count"></span><button id="st_skip" hidden>Reveal all</button></div><div class="mech" id="mech"></div><div class="result" id="result"></div></div>
 <div id="toast"></div>
-<script src="../config.js?v=20261201a"></script>
-<script src="../rips-math.js?v=20261201a"></script>
-<script src="art.js?v=20261201a"></script>
-<script src="reveal.js?v=20261201a"></script>
-<script src="rips.js?v=20261201a"></script>
+<script src="../config.js?v=20261201c"></script>
+<script src="../rips-math.js?v=20261201c"></script>
+<script src="art.js?v=20261201c"></script>
+<script src="reveal.js?v=20261201c"></script>
+<script src="rips.js?v=20261201c"></script>
 </body>
 </html>
