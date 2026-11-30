@@ -69,6 +69,8 @@
     land: function(){ tone(520, .16, 'triangle', .28); tone(780, .26, 'sine', .22, .07); },
     tell: function(){ tone(660, .14, 'sine', .2); tone(990, .24, 'sine', .16, .1); tone(1320, .3, 'sine', .1, .2); },
     smash: function(p){ tone(120-50*p, .26, 'sine', .85, 0, 42); noise(.16, .55+.35*p, 0, 'lowpass', 900+2200*p, 180); tone(310+Math.random()*120, .09, 'square', .09+.05*p); noise(.07, .25*p, .02, 'highpass', 3200); },   // fist on steel; cracks louder as it gives
+    crack: function(p){ noise(.05, .5+.3*p, 0, 'highpass', 2600+1500*p); tone(900+700*Math.random(), .04, 'square', .1+.06*p, 0, 320); tone(170-40*p, .12, 'sine', .45, 0, 70); if(p>.5) noise(.09, .3*p, .04, 'bandpass', 1800, 900, 3); },   // eggshell: a dry snap with a soft thump
+    hatch: function(){ noise(.35, .9, 0, 'highpass', 1800); noise(.5, .6, .02, 'lowpass', 2400, 300); tone(140, .35, 'sine', .7, 0, 50); [660,880,1100,1320,1760].forEach(function(f, i){ tone(f, .16, 'triangle', .12, .08+i*.055); }); },
     burst: function(){ noise(1.1, 1, 0, 'lowpass', 7000, 140); tone(75, .9, 'sine', 1, 0, 28); noise(.5, .5, .05, 'highpass', 2500); for(var i=0;i<9;i++) tone(1400+Math.random()*2600, .12, 'triangle', .07, .12+i*.06); },
     pop: function(){ if(!gate('pop', 90)) return; noise(.32, .32, 0, 'bandpass', 1500, 260, .8); tone(180, .2, 'sine', .25, 0, 60); for(var i=0;i<4;i++) noise(.03, .1, .16+i*.05+Math.random()*.03, 'highpass', 4500); },
     win: function(L){ var n = [[523],[523,784],[523,659,784,1047],[523,659,784,1047,1319,1568]][L]; n.forEach(function(f, i){ tone(f, L>=2?.42:.26, 'triangle', .26, i*(L===3?.11:.09)); tone(f*2, .3, 'sine', .08, i*(L===3?.11:.09)); });
@@ -220,6 +222,49 @@
     });
   }
 
+  /* ---- 4b. Hatch: same game as the vault, drawn as a spotted egg in a random colour (used for the Pokemon category) ---- */
+  var EGGCOL = [['#6f9fd8','#4d7fbd'],['#8fce85','#62ad5c'],['#a98be0','#7f62c4'],['#f2b55c','#d98f2b'],['#f29bb8','#d96a90'],['#8a5d5d','#6b4242'],['#58c9c0','#2f9e96'],['#e8785a','#c4553a']];
+  var EGGPATH = 'M100 10 C148 10 186 108 186 152 C186 200 148 232 100 232 C52 232 14 200 14 152 C14 108 52 10 100 10 Z';
+  var EGGCRACKS = ['M100 118 L86 96 L96 80 L80 58','M100 118 L124 106 L134 116 L160 98','M100 118 L110 146 L100 164 L116 190','M100 118 L74 130 L62 122 L36 140','M96 80 L112 66 L108 44','M134 116 L146 136 L168 142','M100 164 L82 174 L74 198','M62 122 L52 100 L32 96','M86 96 L64 88 L54 64','M124 106 L130 82 L150 66','M110 146 L134 156 L146 182','M74 130 L66 156 L44 168'];
+  var eggN = 0;
+  function eggSvg(col, cracks){
+    var id = 'eg'+(++eggN), sp = '';
+    for(var i=0;i<6;i++){ var big = i<2, rx = big ? rnd(26,40) : rnd(9,20), ry = rx*(.75+Math.random()*.4), cx = [44,150,96,30,170,112][i]+rnd(-12,12), cy = [118,150,64,206,214,196][i]+rnd(-14,14);
+      sp += '<ellipse cx="'+cx+'" cy="'+cy+'" rx="'+rx+'" ry="'+ry.toFixed(1)+'" transform="rotate('+rnd(-40,40)+' '+cx+' '+cy+')" fill="'+col[0]+'"/>'; }
+    return '<svg viewBox="0 0 200 242" aria-hidden="true"><defs><radialGradient id="'+id+'g" cx="38%" cy="30%" r="80%"><stop offset="0" stop-color="#fffef4"/><stop offset=".55" stop-color="#f1ecc9"/><stop offset="1" stop-color="#b9b086"/></radialGradient>'+
+      '<radialGradient id="'+id+'s" cx="38%" cy="30%" r="85%"><stop offset=".5" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".3"/></radialGradient><clipPath id="'+id+'c"><path d="'+EGGPATH+'"/></clipPath></defs>'+
+      '<path d="'+EGGPATH+'" fill="url(#'+id+'g)"/><g clip-path="url(#'+id+'c)">'+sp+'<path d="'+EGGPATH+'" fill="url(#'+id+'s)"/><ellipse cx="76" cy="62" rx="20" ry="30" transform="rotate(-18 76 62)" fill="#fff" opacity=".7"/></g>'+
+      (cracks ? '<g class="cracks">'+EGGCRACKS.map(function(d){ return '<path d="'+d+'" pathLength="1"/>'; }).join('')+'</g>' : '')+'</svg>';
+  }
+  function egg(m, pull){
+    var need = rnd(PRESS[pull.tier][0], PRESS[pull.tier][1]), n = 0, col = TC[pull.tier], ec = EGGCOL[rnd(0, EGGCOL.length-1)], art = eggSvg(ec, true);
+    m.innerHTML = '<div class="eggwrap"><div class="egg" style="--tc:'+col+'"><div class="glow"></div><div class="whole">'+art+'</div><div class="half top">'+art+'</div><div class="half bot">'+art+'</div></div></div><div class="hint">Tap the egg to hatch it</div>';
+    var v = m.querySelector('.egg'), glow = v.querySelector('.glow'), whole = v.querySelector('.whole'), top = v.querySelector('.top'), bot = v.querySelector('.bot');
+    [].slice.call(v.querySelectorAll('.half .cracks path')).forEach(function(x){ x.classList.add('on'); });
+    var paths = [].slice.call(whole.querySelectorAll('.cracks path'));
+    anim(v, [{transform:'translateY(-40px) scale(.6)', opacity:0},{transform:'translateY(6px) scale(1.04)', opacity:1, offset:.7},{transform:'none', opacity:1}], {duration:420, easing:'cubic-bezier(.2,.8,.2,1)'});
+    return user(function(done){
+      v.addEventListener('pointerdown', function(ev){
+        if(n>=need) return; n++; var p = n/need, power = 5 + p*13, dir = n%2 ? 1 : -1;
+        buzz(8 + Math.round(p*26)); Snd.crack(p);
+        var show = Math.ceil(p*paths.length); paths.forEach(function(x, i){ if(i<show) x.classList.add('on'); });
+        glow.style.opacity = String(Math.min(.95, p*.95));
+        anim(v, [{transform:'rotate(0)'},{transform:'rotate('+(dir*power)+'deg) translateY(-'+(power/2)+'px)'},{transform:'rotate('+(-dir*power*.7)+'deg)'},{transform:'rotate('+(dir*power*.35)+'deg)'},{transform:'rotate(0)'}], {duration:300, fill:'none', easing:'ease-out'});
+        sparks(ev.clientX, ev.clientY, 6 + Math.round(p*14), ['#fffef4', ec[0], col]);
+        hint(m, p<.34 ? 'Keep tapping!' : p<.67 ? 'It is cracking…' : p<1 ? 'Almost hatched!' : '');
+        if(n>=need) done();
+      });
+    }).then(function(r){
+      if(r==='abort') return;
+      buzz([40,30,80]); Snd.hatch(); var rc = v.getBoundingClientRect(); sparks(rc.left+rc.width/2, rc.top+rc.height/2, 70, ['#fffef4', ec[0], ec[1], col]);
+      flash(col); whole.style.visibility = 'hidden'; top.style.visibility = bot.style.visibility = 'visible';
+      anim(glow, [{opacity:.95, transform:'scale(1)'},{opacity:1, transform:'scale(2)'}], {duration:650});
+      anim(bot, [{transform:'none', opacity:1},{transform:'translate(-30px,60px) rotate(-16deg)', opacity:1, offset:.45},{transform:'translate(-70px,300px) rotate(-50deg)', opacity:0}], {duration:760, easing:'cubic-bezier(.3,0,.7,1)'});
+      return anim(top, [{transform:'none', opacity:1},{transform:'translate(26px,-90px) rotate(18deg)', opacity:1, offset:.4},{transform:'translate(120px,240px) rotate(75deg)', opacity:0}], {duration:760, easing:'cubic-bezier(.3,0,.7,1)'})
+        .then(function(){ return wait(160); });
+    });
+  }
+
   /* ---- particles: sparks, fireworks, gold rain (one canvas, one loop) ---- */
   var ps = [], raf = 0, cv = null, ctx = null, CW = 0, CH = 0;
   function fxInit(){ cv = document.getElementById('fx'); var dpr = Math.min(2, window.devicePixelRatio||1); CW = cv.clientWidth; CH = cv.clientHeight; if(cv.width!==Math.round(CW*dpr)){ cv.width = Math.round(CW*dpr); cv.height = Math.round(CH*dpr); } ctx = cv.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0); }
@@ -272,9 +317,11 @@
   function charge(){ ac(); reset(); document.getElementById('mech').innerHTML = '<div class="charge"></div><div class="hint">Opening…</div>'; }
 
   var MECH = { reel:reel, wheel:wheel, pick:pick, vault:vault };
+  function isEgg(game){ return !!(game && /pok[eé]mon/i.test(game.category_name||'')); }   // this category hatches an egg instead of breaking a vault
   window.Reveal = {
-    TC:TC, TL:TL, gem:gem, NAMES:{ reel:'Reel', wheel:'Wheel', pick:'Pick a Card', vault:'Vault', instant:'Instant' },
+    TC:TC, TL:TL, gem:gem, NAMES:{ reel:'Reel', wheel:'Wheel', pick:'Pick a Card', vault:'Vault', instant:'Instant' }, isEgg:isEgg,
+    nameFor:function(k, game){ return k==='vault' && isEgg(game) ? 'Hatch' : ({ reel:'Reel', wheel:'Wheel', pick:'Pick a Card', vault:'Vault', instant:'Instant' })[k]; },
     Snd:Snd, unlock:ac, preload:preload, charge:charge, reset:reset, skip:skip, abort:abort, showResult:showResult, firework:firework,
-    play:function(kind, pull, game, fast){ reset(); var m = document.getElementById('mech'); return (MECH[kind]||reel)(m, pull, game, !!fast); }
+    play:function(kind, pull, game, fast){ reset(); var m = document.getElementById('mech'); return (kind==='vault' && isEgg(game) ? egg : (MECH[kind]||reel))(m, pull, game, !!fast); }
   };
 })();
