@@ -24,6 +24,12 @@
       return await r.json();
     }catch(e){ return { ok:false, error:'Could not reach House Rips. Check your connection.' }; }
   }
+  /* the card-payment Edge Function (talks to Square on the server) */
+  async function fn(name, body){
+    try{ var r = await fetch(BASE+'/functions/v1/'+name, { method:'POST', headers:{ apikey:KEY, Authorization:'Bearer '+KEY, 'Content-Type':'application/json' }, body:JSON.stringify(body||{}) });
+      if(!r.ok) return { ok:false, error:'Card payments are not available right now.' }; return await r.json();
+    }catch(e){ return { ok:false, error:'Could not reach House Rips. Check your connection.' }; }
+  }
   function setToken(t){ S.token = t; try{ if(t) localStorage.setItem(TKEY, t); else localStorage.removeItem(TKEY); }catch(e){} }
   function game(id){ return S.games.find(function(g){ return String(g.id)===String(id); }); }
   function cardPhoto(u){ return u ? '<img src="'+esc(u)+'" alt="" loading="lazy" decoding="async">' : ''; }
@@ -40,7 +46,7 @@
   window.addEventListener('beforeinstallprompt', function(e){ e.preventDefault(); deferred = e; if(S.gate) paintGate(); });
   window.addEventListener('appinstalled', function(){ installed = true; if(S.gate) paintGate(); });
   function needGate(){
-    if(TEST || standalone()) return null;
+    if(TEST || standalone() || qs.get('paid')) return null;   // coming back from Square: show the result, do not block
     if(isAndroid) return 'android';
     if(isIOS && !pref('hr_ios_skip')) return 'ios';
     return null;
@@ -356,9 +362,45 @@
   function dollars(v){ var n = Math.round(parseFloat(String(v).replace(/[^0-9.]/g,''))*100); return isFinite(n) ? n : 0; }
   function waitingHtml(pr){ return '<h2>'+(pr.kind==='add'?'Add '+money(pr.amount_cents):'Cash out '+money(pr.amount_cents))+'</h2><p>'+(pr.kind==='add' ? 'Pay staff at the House of Cards table. Your credits load as soon as they confirm.' : 'Staff will pay you '+money(pr.amount_cents - pr.fee_cents)+' after the '+money(pr.fee_cents)+' fee.')+'</p><div class="wait"><div class="spin"></div><b>Waiting for staff…</b></div><div class="row"><button class="btn bad" id="sh_cancel">Cancel request</button><button class="btn" id="sh_close">Close</button></div>'; }
   function wireWaiting(s, pr){ s.querySelector('#sh_cancel').onclick = async function(){ await rpc('rips_request_cancel', {p_token:S.token, p_req:pr.id}); closeSheet(); refresh(true); }; s.querySelector('#sh_close').onclick = closeSheet; }
-  function openAddFunds(){
+  /* Add funds: two ways — at a card show (staff confirms), or by card through Square */
+  async function openAddFunds(){
     var pr = pendingReq(); if(pr){ wireWaiting(sheet(waitingHtml(pr)), pr); return; }
-    var s = sheet('<h2>Add funds</h2><p>Pick an amount, then pay staff at the table. They confirm it and your credits load right away.</p><div class="amts">'+[10,20,50,100].map(function(a){ return '<button class="btn" data-a="'+a+'">$'+a+'</button>'; }).join('')+'</div><label class="fld"><span>OR ENTER AN AMOUNT</span><input id="sh_amt" inputmode="decimal" placeholder="$0.00"></label><div class="err" id="sh_err"></div><button class="cta" id="sh_go">Request</button>');
+    var s = sheet('<h2>Add funds</h2><p>How do you want to add credits?</p><button class="btn way" id="af_show"><b>Reload at a card show</b><small>Pay staff at the House of Cards table. No fee.</small></button><button class="btn way" id="af_card" disabled><b>Pay by card now</b><small id="af_card_s">Checking…</small></button>');
+    s.querySelector('#af_show').onclick = openAddShow;
+    var info = await rpc('rips_card_info', {p_token:S.token}), cb = s.querySelector('#af_card'), cs = s.querySelector('#af_card_s'); if(!cb || !document.body.contains(cb)) return;
+    if(info && info.ok && info.on){ cb.disabled = false; cs.textContent = 'Secure checkout with Square. A card fee is added.'; cb.onclick = function(){ openAddCard(info); }; }
+    else cs.textContent = S.me.is_test ? 'Not available on test accounts. Use + Test money.' : 'Not available right now.';
+  }
+  function cardTotal(a, info){ return Math.ceil((a + Math.max(0, info.fee_fixed)) * 10000 / (10000 - Math.min(2000, Math.max(0, info.fee_bp)))); }
+  function openAddCard(info){
+    var s = sheet('<h2>Pay by card</h2><p>Credits are added as soon as Square confirms your payment.</p><div class="amts">'+[10,20,50,100].map(function(a){ return '<button class="btn" data-a="'+a+'">$'+a+'</button>'; }).join('')+'</div><label class="fld"><span>CREDITS TO ADD</span><input id="sh_amt" inputmode="decimal" placeholder="$0.00"></label><div id="sh_calc" class="cardcalc"></div><div class="err" id="sh_err"></div><button class="cta" id="sh_go" disabled>Enter an amount</button><p style="font-size:12px;margin:10px 0 0">The card fee covers what the card processor charges. Card payments cannot be sent back to a card: cash outs are paid at a show.</p>');
+    var inp = s.querySelector('#sh_amt'), go = s.querySelector('#sh_go'), calc = s.querySelector('#sh_calc');
+    function upd(){ var a = dollars(inp.value), okA = a>=info.min_cents && a<=info.max_cents;
+      if(!okA){ calc.innerHTML = a>0 ? '<span style="color:var(--bad)">Enter '+money(info.min_cents)+' to '+money(info.max_cents)+'.</span>' : ''; go.disabled = true; go.textContent = 'Enter an amount'; return; }
+      var t = cardTotal(a, info); calc.innerHTML = '<div><span>Credits you get</span><b>'+money(a)+'</b></div><div><span>Card fee</span><b>'+money(t-a)+'</b></div><div class="tot"><span>You pay</span><b>'+money(t)+'</b></div>'; go.disabled = false; go.textContent = 'Pay '+money(t)+' with Square'; }
+    s.querySelectorAll('[data-a]').forEach(function(b){ b.onclick = function(){ inp.value = b.dataset.a+'.00'; upd(); }; }); inp.oninput = upd;
+    go.onclick = async function(){ if(go.disabled) return; go.disabled = true; go.textContent = 'Opening Square…';
+      var r = await fn('rips-square', {action:'create', token:S.token, amount_cents:dollars(inp.value)});
+      if(r && r.ok && r.url){ pref('hr_paying', String(r.id)); location.href = r.url; } else { s.querySelector('#sh_err').textContent = (r && r.error)||'Try again.'; upd(); } };
+  }
+  /* Ask the server (which asks Square) whether a card payment went through. Never trusts the browser. */
+  async function checkCard(id, tries, loud){
+    for(var i=0;i<tries;i++){
+      var r = await fn('rips-square', {action:'verify', token:S.token, id:Number(id)});
+      if(r && r.ok && r.status==='paid'){ pref('hr_paying', ''); if(!r.already || loud) toast(money(r.amount_cents)+' added to your credits'); refresh(true); return true; }
+      if(r && !r.ok && r.error==='auth') return false;
+      if(i<tries-1) await new Promise(function(res){ setTimeout(res, 2500); });
+    }
+    if(loud) toast('Still waiting for Square to confirm. Your credits will appear here as soon as it does.');
+    return false;
+  }
+  async function cardReturn(){
+    var id = qs.get('paid'); if(id){ try{ history.replaceState(null, '', location.pathname); }catch(e){} toast('Checking your payment…'); await checkCard(id, 8, true); return; }
+    var info = await rpc('rips_card_info', {p_token:S.token}); if(info && info.ok) (info.pending||[]).slice(0, 3).forEach(function(p){ checkCard(p.id, 1, false); });
+  }
+  function openAddShow(){
+    var pr = pendingReq(); if(pr){ wireWaiting(sheet(waitingHtml(pr)), pr); return; }
+    var s = sheet('<h2>Reload at a card show</h2><p>Pick an amount, then pay staff at the table. They confirm it and your credits load right away.</p><div class="amts">'+[10,20,50,100].map(function(a){ return '<button class="btn" data-a="'+a+'">$'+a+'</button>'; }).join('')+'</div><label class="fld"><span>OR ENTER AN AMOUNT</span><input id="sh_amt" inputmode="decimal" placeholder="$0.00"></label><div class="err" id="sh_err"></div><button class="cta" id="sh_go">Request</button>');
     var inp = s.querySelector('#sh_amt'); s.querySelectorAll('[data-a]').forEach(function(b){ b.onclick = function(){ inp.value = b.dataset.a+'.00'; }; });
     s.querySelector('#sh_go').onclick = async function(){ var b = this; if(b.disabled) return; b.disabled = true; var r = await rpc('rips_request', {p_token:S.token, p_kind:'add', p_amount:dollars(inp.value)});
       if(r && r.ok){ closeSheet(); await refresh(true); var p = pendingReq(); if(p) wireWaiting(sheet(waitingHtml(p)), p); } else { b.disabled = false; s.querySelector('#sh_err').textContent = (r && r.error)||'Try again.'; } };
@@ -392,7 +434,7 @@
     if(TEST && !S.token){ app.innerHTML = '<div class="empty">Open "View as customer" from the staff page to start a test session.</div>'; return; }
     if(!S.token){ paintAuth('in'); return; }
     app.innerHTML = '<div class="empty"><div class="spin" style="margin:60px auto 14px"></div>Loading…</div>';
-    refresh(true);
+    refresh(true).then(function(){ if(S.me && !S.me.is_test) cardReturn(); });
   }
   if('serviceWorker' in navigator){ try{ navigator.serviceWorker.register('sw.js', {scope:'./'}); }catch(e){} }
   window.HR = { S:S, refresh:refresh };
