@@ -82,6 +82,23 @@ Deno.serve(async (req: Request) => {
   const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   const key = (Deno.env.get("RESEND_API_KEY") || "").trim();
   const from = (Deno.env.get("RIPS_EMAIL_FROM") || "House Rips <noreply@houseofcardsftwalton.com>").trim();
+  // Staff-only test: send one sample reminder to an address staff typed, and report exactly what the email service said.
+  let body: any = {}; try { body = await req.json(); } catch (_) { body = {}; }
+  if (body && body.test_to) {
+    const { data: okStaff } = await admin.rpc("staff_ok", { p_user: String(body.user || ""), p_pass: String(body.pass || "") });
+    if (okStaff !== true) return json({ ok: false, error: "Staff sign-in needed." });
+    const to = String(body.test_to).trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to) || to.length > 200) return json({ ok: false, error: "Enter a valid email address." });
+    if (!key) return json({ ok: false, error: "The email key is not saved yet. In Supabase, open Edge Functions, then Secrets, and add a secret named exactly RESEND_API_KEY." });
+    const sellOn = new Date(Date.now() + 7 * 86400000).toISOString();
+    const m = buildEmail({ name: "Test Customer", email: to, cards: [{ id: 0, name: "Sample card (this is only a test)", value_cents: 2500, buyback_cents: 2000, sell_on: sellOn }] });
+    try {
+      const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
+        body: JSON.stringify({ from, to: [to], subject: "[TEST] " + m.subject, html: m.html, text: m.text }) });
+      const t = await r.text(); let msg = t; try { msg = JSON.parse(t).message || t; } catch (_) { /* keep text */ }
+      return r.ok ? json({ ok: true, from }) : json({ ok: false, error: "The email service said: " + String(msg).slice(0, 300), status: r.status, from });
+    } catch (_) { return json({ ok: false, error: "Could not reach the email service." }); }
+  }
   const { data: due, error } = await admin.rpc("rips_reminders_due");
   if (error || !due) return json({ ok: false, error: "Could not read reminders." });
   if (!key) return json({ ok: true, sent: 0, waiting: due.length, note: "Email is not set up yet (RESEND_API_KEY missing)." });

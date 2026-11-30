@@ -10,7 +10,7 @@
   var REVEALS = [['reel','Reel'],['wheel','Wheel'],['pick','Pick a Card'],['vault','Vault']];
   var A = { cred:null, tab:'queue', data:null, game:null, sig:'', busy:false, custs:null, custQ:'', seen:{}, seenF:{} };
   try{ A.cred = JSON.parse(localStorage.getItem('hoc_savedstaff')||'null'); }catch(e){}
-  if(/^#(queue|packs|customers|settings)$/.test(location.hash)) A.tab = location.hash.slice(1);   // e.g. coming back from "View as customer"
+  if(/^#(queue|packs|customers|ads|settings)$/.test(location.hash)) A.tab = location.hash.slice(1);   // e.g. coming back from "View as customer"
 
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
   function money(c){ c = Math.round(Number(c)||0); var n = Math.abs(c); return (c<0?'-':'')+'$'+Math.floor(n/100).toLocaleString('en-US')+'.'+String(n%100).padStart(2,'0'); }
@@ -58,7 +58,7 @@
     if(A.data && ff.length) toast('New feature request from '+ff[0].customer);
     A.data = r;
     var sig = JSON.stringify(r), typing = document.activeElement && /INPUT|SELECT/.test(document.activeElement.tagName) && app.contains(document.activeElement);
-    if(force || (sig!==A.sig && !A.busy && !typing && !A.sliding)){ A.sig = sig; paint(); }
+    if(force || (sig!==A.sig && !A.busy && !typing && !A.sliding && A.tab!=='ads')){ A.sig = sig; paint(); }
     schedule();
   }
   function schedule(){ clearTimeout(timer); timer = setTimeout(function(){ if(document.hidden) schedule(); else load(false); }, 4000); }
@@ -72,11 +72,11 @@
   /* ---------------------------------------------------------------- shell */
   function paint(){
     var d = A.data, nq = d.requests.length + d.handover.length + (d.features||[]).length, y = window.scrollY;
-    var h = '<div class="top"><h1><img src="houserips/logo.svg?v=2" alt="" style="width:38px;height:38px;margin:-5px 0 -5px -5px">House Rips · Staff <a href="./">‹ App</a></h1><div class="tabs">'+[['queue','Queue'],['packs','Packs'],['customers','Customers'],['settings','Settings']].map(function(t){ return '<button data-t="'+t[0]+'" class="'+(A.tab===t[0]?'on':'')+'">'+t[1]+(t[0]==='queue'&&nq?'<span class="dot">'+nq+'</span>':'')+'</button>'; }).join('')+'</div></div><div id="body"></div>';
+    var h = '<div class="top"><h1><img src="houserips/logo.svg?v=2" alt="" style="width:38px;height:38px;margin:-5px 0 -5px -5px">House Rips · Staff <a href="./">‹ App</a></h1><div class="tabs">'+[['queue','Queue'],['packs','Packs'],['customers','Customers'],['ads','Ads'],['settings','Settings']].map(function(t){ return '<button data-t="'+t[0]+'" class="'+(A.tab===t[0]?'on':'')+'">'+t[1]+(t[0]==='queue'&&nq?'<span class="dot">'+nq+'</span>':'')+'</button>'; }).join('')+'</div></div><div id="body"></div>';
     app.innerHTML = h;
-    app.querySelectorAll('.tabs button').forEach(function(b){ b.onclick = function(){ A.tab = b.dataset.t; A.game = null; paint(); window.scrollTo(0,0); if(A.tab==='customers') loadCusts(); }; });
+    app.querySelectorAll('.tabs button').forEach(function(b){ b.onclick = function(){ A.tab = b.dataset.t; A.game = null; paint(); window.scrollTo(0,0); if(A.tab==='customers') loadCusts(); if(A.tab==='ads') loadAds(); }; });
     var b = document.getElementById('body');
-    if(A.tab==='queue') paintQueue(b); else if(A.tab==='packs'){ if(A.game && game(A.game)) paintBuilder(b, game(A.game)); else paintPacks(b); } else if(A.tab==='customers') paintCusts(b); else paintSettings(b);
+    if(A.tab==='queue') paintQueue(b); else if(A.tab==='packs'){ if(A.game && game(A.game)) paintBuilder(b, game(A.game)); else paintPacks(b); } else if(A.tab==='customers') paintCusts(b); else if(A.tab==='ads') paintAds(b); else paintSettings(b);
     window.scrollTo(0, y);
   }
 
@@ -299,6 +299,83 @@
   }
 
   /* ---------------------------------------------------------------- settings */
+  /* ---------------------------------------------------------------- advertisements */
+  var SHARE_TEXT = 'Rip packs at House Rips! Refer friends and earn credits.', SHARE_LINK = 'https://houseofcardsftwalton.com/houserips/';
+  function adUrl(u){ try{ return new URL(u, location.href).href; }catch(e){ return u; } }
+  function adFileName(a){ var ext = (String(a.video_url).split('?')[0].split('.').pop()||'mp4').toLowerCase(); if(!/^(mp4|mov|webm|m4v)$/.test(ext)) ext = 'mp4'; return (String(a.name).replace(/[^A-Za-z0-9 _-]/g,'').trim().replace(/\s+/g,'-')||'advertisement')+'.'+ext; }
+  async function loadAds(){ var r = await rpc('rips_staff_ads'); A.adsErr = !(r && r.ok); A.ads = r && r.ok ? r.ads : null; if(A.tab==='ads' && !A.busy) paint(); }
+  function uploadVideo(file, onProg){
+    return new Promise(function(res){
+      var ext = ((file.name||'').split('.').pop()||'mp4').toLowerCase().replace(/[^a-z0-9]/g,''); if(!/^(mp4|mov|webm|m4v)$/.test(ext)) ext = 'mp4';
+      var path = 'rips-ad-'+Date.now()+'-'+Math.random().toString(36).slice(2,8)+'.'+ext, x = new XMLHttpRequest();
+      x.open('POST', BASE+'/storage/v1/object/show-media/'+path); x.setRequestHeader('apikey', KEY); x.setRequestHeader('Authorization', 'Bearer '+KEY); x.setRequestHeader('Content-Type', file.type||'video/mp4'); x.setRequestHeader('x-upsert', 'true');
+      x.upload.onprogress = function(e){ if(e.lengthComputable) onProg(e.loaded/e.total); };
+      x.onload = function(){ res(x.status>=200 && x.status<300 ? { url:BASE+'/storage/v1/object/public/show-media/'+path } : { error:x.status===413 ? 'That video is too large to store.' : 'Upload failed ('+x.status+').' }); };
+      x.onerror = function(){ res({ error:'Upload failed. Check your connection and try again.' }); };
+      x.send(file);
+    });
+  }
+  function paintAds(b){
+    if(A.adsErr){ b.innerHTML = '<div class="sec"><div class="empty">Advertisements are not switched on yet (run the newest database update).</div></div>'; return; }
+    if(!A.ads){ b.innerHTML = '<div class="empty">Loading…</div>'; return; }
+    var h = '<div class="sec"><h2>Advertisements</h2><p class="note" style="margin-top:0">Videos to post on social media or send to customers. Upload your own, rename any of them, and use Share to post, text or save one.</p><button class="btn gold" id="ad_up" style="width:100%">Upload a video</button><div id="ad_prog" class="note" style="margin-top:8px"></div></div>';
+    if(!A.ads.length) h += '<div class="sec"><div class="empty">No advertisements yet.</div></div>';
+    A.ads.forEach(function(a){
+      h += '<div class="sec" data-ad="'+a.id+'"><div class="row" style="margin-bottom:10px"><div class="grow"><b style="font-size:17px">'+esc(a.name)+'</b><br><small class="note">Added '+esc(new Date(a.created_at).toLocaleDateString())+(a.created_by?' by '+esc(a.created_by):'')+'</small></div><button class="btn sm" data-ren="'+a.id+'">Rename</button></div>'
+        + '<video controls playsinline preload="metadata" src="'+esc(adUrl(a.video_url))+'#t=0.1" style="width:100%;max-height:62vh;background:#000;border-radius:12px;display:block"></video>'
+        + '<div class="row" style="margin-top:10px"><button class="btn gold grow" data-share="'+a.id+'">Share</button><button class="btn bad" data-del="'+a.id+'">Delete</button></div></div>';
+    });
+    b.innerHTML = h;
+    function ad(id){ return A.ads.find(function(a){ return String(a.id)===String(id); }); }
+    document.getElementById('ad_up').onclick = function(){
+      var i = document.createElement('input'); i.type = 'file'; i.accept = 'video/*';
+      i.onchange = async function(){
+        var f = i.files[0], pr = document.getElementById('ad_prog'), btn = document.getElementById('ad_up'); if(!f) return;
+        if(!/^video\//.test(f.type) && !/\.(mp4|mov|webm|m4v)$/i.test(f.name||'')){ toast('Choose a video file.'); return; }
+        if(f.size > 50*1024*1024){ toast('That video is over 50 MB. Trim or shrink it and try again.'); return; }
+        btn.disabled = true; A.busy = true;
+        var r = await uploadVideo(f, function(p){ if(pr) pr.textContent = 'Uploading… '+Math.round(p*100)+'%'; });
+        A.busy = false;
+        if(r.error){ btn.disabled = false; if(pr) pr.textContent = ''; toast(r.error); return; }
+        var name = (f.name||'').replace(/\.[^.]*$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 80) || 'New advertisement';
+        var s2 = await rpc('rips_staff_ad_save', { p_id:null, p_name:name, p_url:r.url });
+        toast(s2 && s2.ok ? 'Video added. Tap Rename to name it.' : ((s2&&s2.error)||'Could not save the video.')); loadAds();
+      };
+      i.click();
+    };
+    b.querySelectorAll('[data-ren]').forEach(function(x){ x.onclick = function(){
+      var a = ad(x.dataset.ren), m = modal('<h3>Rename advertisement</h3><label class="fld"><span>NAME</span><input id="ad_name" maxlength="80" value="'+esc(a.name)+'"></label><div class="row"><button class="btn grow" id="ad_cancel">Cancel</button><button class="btn gold grow" id="ad_save">Save</button></div>');
+      m.querySelector('#ad_cancel').onclick = closeModal;
+      m.querySelector('#ad_save').onclick = async function(){ var r = await rpc('rips_staff_ad_save', { p_id:a.id, p_name:m.querySelector('#ad_name').value, p_url:null }); if(!r || !r.ok){ toast((r&&r.error)||'Could not rename.'); return; } closeModal(); toast('Renamed'); loadAds(); };
+    }; });
+    b.querySelectorAll('[data-del]').forEach(function(x){ x.onclick = async function(){ var a = ad(x.dataset.del); if(!confirm('Delete "'+a.name+'"? It will be removed from this list for all staff.')) return; var r = await rpc('rips_staff_ad_delete', { p_id:a.id }); toast(r && r.ok ? 'Deleted' : 'Could not delete.'); loadAds(); }; });
+    b.querySelectorAll('[data-share]').forEach(function(x){ x.onclick = function(){ openShare(ad(x.dataset.share)); }; });
+  }
+  function openShare(a){
+    var url = adUrl(a.video_url), file = null, blobUrl = null;
+    var m = modal('<h3>Share "'+esc(a.name)+'"</h3><p class="note" id="sh_note">Getting the video ready…</p>'
+      + '<button class="btn gold" id="sh_go" style="width:100%;margin-bottom:8px" disabled>Share to an app (Instagram, Facebook, TikTok, Messages…)</button>'
+      + '<button class="btn" id="sh_save" style="width:100%;margin-bottom:8px" disabled>Save the video to this device</button>'
+      + '<button class="btn" id="sh_sms" style="width:100%;margin-bottom:8px">Send a link by text</button>'
+      + '<button class="btn" id="sh_copy" style="width:100%;margin-bottom:8px">Copy the video link</button>'
+      + '<button class="btn" id="sh_close" style="width:100%">Close</button>');
+    var note = m.querySelector('#sh_note'), go = m.querySelector('#sh_go'), save = m.querySelector('#sh_save');
+    m.querySelector('#sh_close').onclick = closeModal;
+    m.querySelector('#sh_sms').onclick = function(){ location.href = 'sms:?&body='+encodeURIComponent(SHARE_TEXT+' '+url+'  Join: '+SHARE_LINK); };
+    m.querySelector('#sh_copy').onclick = async function(){ try{ await navigator.clipboard.writeText(url); toast('Link copied'); }catch(e){ prompt('Copy this link:', url); } };
+    // the file is fetched first, so the Share press itself can open the phone's share sheet straight away
+    fetch(url).then(function(r){ if(!r.ok) throw 0; return r.blob(); }).then(function(bl){
+      if(!document.body.contains(m)) return;
+      var type = /^video\//.test(bl.type) ? bl.type : 'video/mp4'; file = new File([bl], adFileName(a), { type:type }); blobUrl = URL.createObjectURL(file);
+      save.disabled = false;
+      var can = false; try{ can = !!(navigator.canShare && navigator.canShare({ files:[file] })); }catch(e){}
+      if(can){ go.disabled = false; note.textContent = 'Ready. Share opens your phone\'s share menu with the video attached, so you can post it or send it in a text.'; }
+      else { go.style.display = 'none'; note.textContent = 'This device cannot hand a video straight to other apps. Save the video, then post it from your gallery, or send the link.'; }
+    }).catch(function(){ if(document.body.contains(m)) note.textContent = 'Could not load the video. You can still send or copy the link.'; });
+    go.onclick = async function(){ try{ await navigator.share({ files:[file], title:a.name, text:SHARE_TEXT+' '+SHARE_LINK }); }catch(e){ if(e && e.name!=='AbortError') toast('Sharing did not open. Save the video instead.'); } };
+    save.onclick = function(){ var l = document.createElement('a'); l.href = blobUrl; l.download = adFileName(a); document.body.appendChild(l); l.click(); l.remove(); toast('Saved to your downloads'); };
+  }
+
   function paintSettings(b){
     var s = A.data.settings, sp = s.split, url = location.origin + location.pathname.replace(/[^/]*$/, '') + 'houserips/';
     var h = '<div class="sec"><h2>Test it like a customer</h2><p class="note" style="margin-top:0">Opens the customer screens with test money. Test play never touches real profit, stock, grail odds or Show Stats.</p><button class="btn gold" id="s_test" style="width:100%">View as customer (test mode)</button></div>';
@@ -324,7 +401,10 @@
     }
     rpc('rips_staff_card').then(paintCard);
     function paintRem(r, note){ var el = document.getElementById('s_rem'); if(!el) return; if(!r || !r.ok){ el.textContent = 'Reminder emails are not installed yet (run the newest database update).'; return; }
-      el.innerHTML = '<p style="margin:0 0 10px">When a stored card reaches 30 days, the customer is emailed that it will be sold back for credits in 7 days unless they sell it or request to redeem it.</p><div class="kpis"><div class="kpi"><b>'+r.sent+'</b><small>Cards reminded so far</small></div><div class="kpi"><b>'+r.waiting+'</b><small>Due, not sent yet</small></div><div class="kpi"><b style="color:'+(r.no_email>0?'var(--gold)':'inherit')+'">'+r.no_email+'</b><small>Customers with cards, no email</small></div></div>'+(note?'<p style="margin:10px 0 0;color:var(--gold)">'+esc(note)+'</p>':'')+'<button class="btn sm" id="s_remgo" style="margin-top:10px">Send due reminders now</button>';
+      el.innerHTML = '<p style="margin:0 0 10px">When a stored card reaches 30 days, the customer is emailed that it will be sold back for credits in 7 days unless they sell it or request to redeem it.</p><div class="kpis"><div class="kpi"><b>'+r.sent+'</b><small>Cards reminded so far</small></div><div class="kpi"><b>'+r.waiting+'</b><small>Due, not sent yet</small></div><div class="kpi"><b style="color:'+(r.no_email>0?'var(--gold)':'inherit')+'">'+r.no_email+'</b><small>Customers with cards, no email</small></div></div>'+(note?'<p style="margin:10px 0 0;color:var(--gold)">'+esc(note)+'</p>':'')+'<button class="btn sm" id="s_remgo" style="margin-top:10px">Send due reminders now</button><div class="row" style="margin-top:12px"><input id="s_remto" type="email" inputmode="email" placeholder="Email address for a test" style="flex:1;min-width:0;padding:11px;border-radius:11px;background:var(--panel2);border:1px solid var(--line)"><button class="btn sm" id="s_remtest">Send a test email</button></div><p id="s_remres" style="margin:8px 0 0"></p>';
+      document.getElementById('s_remtest').onclick = async function(){ var to = document.getElementById('s_remto').value.trim(), out = document.getElementById('s_remres'), me = this; if(!to){ toast('Type an email address first.'); return; } me.disabled = true; out.style.color = 'inherit'; out.textContent = 'Sending…';
+        var x = null; try{ var q = await fetch(BASE+'/functions/v1/rips-reminders', { method:'POST', headers:{ apikey:KEY, Authorization:'Bearer '+KEY, 'Content-Type':'application/json' }, body:JSON.stringify({ test_to:to, user:A.cred.u, pass:A.cred.pw }) }); x = q.ok ? await q.json() : null; }catch(e){}
+        me.disabled = false; out.style.color = x && x.ok ? 'var(--good)' : 'var(--bad)'; out.textContent = x && x.ok ? 'Sent. Check that inbox (and the spam folder) for a message marked [TEST].' : ((x && x.error) || 'The reminder function did not answer.'); };
       document.getElementById('s_remgo').onclick = async function(){ this.disabled = true; var x = await sendReminders(); paintRem(await rpc('rips_staff_reminders'), x && x.ok ? (x.note || ('Sent '+x.sent+(x.failed?' ('+x.failed+' failed)':'')+'.')) : 'The reminder function is not installed yet.'); }; }
     rpc('rips_staff_reminders').then(function(r){ paintRem(r); });
     rpc('rips_staff_ref_totals').then(function(t){ var el = document.getElementById('s_ref'); if(!el) return; if(!t || !t.ok){ el.textContent = 'Referrals are not switched on yet.'; return; }
@@ -336,6 +416,6 @@
   }
 
   if(!A.cred || !A.cred.u || !A.cred.pw) noAccess('Sign in to the staff area in the House of Cards app on this device, then come back.');
-  else { app.innerHTML = '<div class="empty" style="padding-top:80px">Loading…</div>'; load(true); sendReminders(); }   // backup trigger in case the daily job did not run
+  else { app.innerHTML = '<div class="empty" style="padding-top:80px">Loading…</div>'; load(true); sendReminders(); if(A.tab==='ads') loadAds(); }   // backup trigger in case the daily job did not run
   window.HRS = { A:A, load:load };
 })();
