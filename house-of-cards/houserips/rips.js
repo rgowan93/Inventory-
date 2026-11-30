@@ -143,7 +143,7 @@
     m.querySelectorAll('.pack').forEach(function(b){ b.onclick = function(){ S.game = b.dataset.g; S.qty = 1; S.rv = null; S.flt = 'all'; paint(); window.scrollTo(0,0); }; });
   }
   function paintGame(m, g){
-    var o = oddsOf(g), revs = g.reveals||['reel'], rv = revs.indexOf(S.rv)>=0 ? S.rv : null;   // nothing chosen until the customer picks
+    var o = oddsOf(g), revs = (g.reveals||['reel']).filter(function(k){ return k!=='instant'; }).concat(['instant']), rv = revs.indexOf(S.rv)>=0 ? S.rv : null;   // nothing chosen until the customer picks
     var maxQ = Math.min(10, o.n), qtys = [1,3,5,10].filter(function(q){ return q<=Math.max(1,maxQ); }); if(S.qty>maxQ) S.qty = Math.max(1, qtys[qtys.length-1]||1);
     var total = g.price_cents*S.qty, can = o.n>0 && S.me.credits_cents>=total;
     var h = '<button class="back" id="g_back">‹ All packs</button><div class="hero"><div class="art" id="g_art" role="button" aria-label="Zoom in">'+HRArt.html(g.art_url, g.art_style)+'</div><div><h1>'+esc(g.name)+'</h1><div class="p">'+money(g.price_cents)+'</div><small>'+Number(g.opened).toLocaleString()+' opened · '+o.n+' cards in the pack</small></div></div>';
@@ -239,6 +239,7 @@
     });
   }
   async function runPulls(pulls, g, kind){
+    if(kind==='instant'){ skipBtn.hidden = true; stage.onpointerdown = null; await summary(pulls, true); return; }   // show every pull at once, then choose
     var all = false; skipBtn.onclick = function(){ all = true; Reveal.abort(); };
     stage.onpointerdown = function(e){ if(e.target.closest('button,.pk,.result,.vault,.ctl')) return; Reveal.skip(); };
     for(var i=0;i<pulls.length;i++){
@@ -253,18 +254,23 @@
     var left = pulls.filter(function(p){ return p.decision==='pending'; });
     if(left.length) await summary(left);
   }
-  function summary(pulls){
+  function summary(pulls, instant){
+    if(instant) pulls = pulls.slice().sort(function(a,b){ return b.value_cents-a.value_cents; });   // best hits first
     return new Promise(function(res){
       Reveal.reset(); skipBtn.hidden = true; countEl.textContent = pulls.length+' cards'; document.getElementById('mech').style.visibility = 'hidden';
       var r = document.getElementById('result'); r.classList.add('on');
       var best = pulls.slice().sort(function(a,b){ return b.value_cents-a.value_cents; })[0], sr = stage.getBoundingClientRect(); Reveal.firework(sr.width/2, sr.height*0.3, 60, [TC[best.tier], '#ffffff'], 8);
+      var drawn = false; countEl.textContent = pulls.length+(pulls.length===1?' card':' cards');
+      if(instant){ var lv = {floor:0, mid:1, legendary:2, grand:3}[best.tier]||0; Reveal.Snd.whoosh(); setTimeout(function(){ Reveal.Snd.win(lv); if(lv>=1) Reveal.Snd.pop(); }, 260); try{ if(navigator.vibrate) navigator.vibrate(lv>=2?[30,50,30,50,80]:20); }catch(e){} }
       function draw(){
         var open = pulls.filter(function(p){ return p.decision==='pending'; }), sum = open.reduce(function(a,p){ return a+p.buyback_cents; }, 0);
         r.innerHTML = '<div class="sumg">'+pulls.map(function(p){ return '<div class="sm" style="--tc:'+TC[p.tier]+'"><div class="tn">'+Reveal.gem(p.tier, 15)+'</div><div class="ph">'+cardPhoto(p.photo_url)+'</div><b>'+money(p.value_cents)+'</b>'+(p.decision==='pending' ? '<div class="two"><button class="s" data-s="'+p.id+'">Sell '+money(p.buyback_cents)+'</button><button data-k="'+p.id+'">Keep</button></div>' : '<div class="done">'+(p.decision==='sold'?'Sold':'Keeping')+'</div>')+'</div>'; }).join('')+'</div>'+
-          '<div class="acts" style="display:flex;gap:10px;width:100%;max-width:400px;margin-top:10px">'+(open.length ? '<button class="btn good" id="s_all" style="flex:1;padding:15px">Sell all · +'+money(sum)+'</button>' : '<button class="btn gold" id="s_done" style="flex:1;padding:15px">Done</button>')+'</div>';
+          '<div class="acts" style="display:flex;gap:10px;width:100%;max-width:400px;margin-top:10px">'+(open.length ? '<button class="btn good" id="s_all" style="flex:1;padding:15px">Sell all · +'+money(sum)+'</button><button class="btn gold" id="s_keep" style="flex:1;padding:15px">Keep all</button>' : '<button class="btn gold" id="s_done" style="flex:1;padding:15px">Done</button>')+'</div>';
+        if(instant && !drawn){ drawn = true; r.querySelectorAll('.sm').forEach(function(el, i){ el.animate([{transform:'scale(.3) rotateY(-180deg)', opacity:0},{transform:'scale(1.08) rotateY(0)', opacity:1, offset:.75},{transform:'scale(1)', opacity:1}], {duration:420, delay:i*45, easing:'cubic-bezier(.2,.9,.3,1.2)', fill:'both'}); }); }
         r.querySelectorAll('[data-s]').forEach(function(b){ b.onclick = async function(){ b.disabled = true; await decide(pulls.find(function(p){ return String(p.id)===b.dataset.s; }), 'sell'); draw(); }; });
         r.querySelectorAll('[data-k]').forEach(function(b){ b.onclick = async function(){ b.disabled = true; await decide(pulls.find(function(p){ return String(p.id)===b.dataset.k; }), 'keep'); draw(); }; });
         var sa = document.getElementById('s_all'); if(sa) sa.onclick = async function(){ sa.disabled = true; for(var i=0;i<open.length;i++) await decide(open[i], 'sell'); draw(); };
+        var sk = document.getElementById('s_keep'); if(sk) sk.onclick = async function(){ sk.disabled = true; for(var i=0;i<open.length;i++) await decide(open[i], 'keep'); draw(); };
         var sd = document.getElementById('s_done'); if(sd) sd.onclick = res;
       }
       draw();
