@@ -1,0 +1,117 @@
+/* House Rips — "Rip" opening style. Pick a booster pack from an endless carousel, tear it open by sliding a finger
+   across it, then two hands pull the cards out on a table and show them one at a time (keep or sell each).
+   The server already decided the pulls; this only shows them. */
+(function(){
+  'use strict';
+  var TC = Reveal.TC, Snd = Reveal.Snd, HUES = [38, 0, 205, 275, 140, 320, 180, 20];
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function snd(k, a){ try{ if(Snd[k]) Snd[k](a); }catch(e){} }
+  function buzz(p){ try{ if(navigator.vibrate) navigator.vibrate(p); }catch(e){} }
+  function wait(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+  function packHtml(h, i){ return '<div class="rx-bp" data-h="'+h+'" style="--h:'+h+';--i:'+(i||0)+'"><div class="top"></div><div class="gap"></div><div class="body"><svg class="bolt" viewBox="0 0 40 200" preserveAspectRatio="none"><path d="M22 0 L10 46 L24 58 L8 112 L26 124 L12 200 L30 200 L34 132 L20 118 L36 62 L22 50 L34 0Z" fill="rgba(255,255,255,.22)"/></svg><img src="logo.svg?v=2" alt="" draggable="false"><b>HOUSE <em>RIPS</em></b><i>RIP</i></div></div>'; }
+  function handHtml(left){ return '<svg viewBox="0 0 200 330"'+(left?' style="transform:scaleX(-1)"':'')+'><g fill="#f0c5a0" stroke="#b98a66" stroke-width="3" stroke-linejoin="round"><rect x="62" y="176" width="86" height="900" rx="38"/><rect x="18" y="118" width="28" height="84" rx="14" transform="rotate(-30 32 160)"/><rect x="50" y="28" width="25" height="100" rx="12.5"/><rect x="78" y="8" width="26" height="118" rx="13"/><rect x="107" y="15" width="26" height="110" rx="13"/><rect x="135" y="42" width="24" height="88" rx="12"/><rect x="44" y="92" width="118" height="126" rx="42"/></g><g fill="none" stroke="#b98a66" stroke-width="2.5" stroke-linecap="round" opacity=".7"><path d="M56 104q7-6 14 0M84 98q7-6 14 0M113 100q7-6 14 0M140 108q6-5 12 0"/></g><g fill="#fbe3cf" stroke="#d9ad8c" stroke-width="1.5"><rect x="54" y="32" width="17" height="18" rx="7"/><rect x="82.5" y="12" width="17" height="19" rx="7"/><rect x="111.5" y="19" width="17" height="19" rx="7"/><rect x="139" y="46" width="16" height="17" rx="7"/></g></svg>'; }
+  function tf(t){ return 'translate('+t.x.toFixed(1)+'px,'+t.y.toFixed(1)+'px) rotate('+t.r+'deg) scale('+t.s+')'; }
+  function set(el, t){ el._t = Object.assign({x:0, y:0, r:0, s:1}, el._t||{}, t); el.style.transform = tf(el._t); }
+  function mv(el, t, ms, ease){ var from = tf(el._t); el._t = Object.assign({}, el._t, t); var to = tf(el._t); el.style.transform = to; return el.animate([{transform:from},{transform:to}], {duration:ms, easing:ease||'cubic-bezier(.3,.8,.3,1)'}).finished.catch(function(){}); }
+  function at(el, cx, cy){ return { x:cx-el.offsetWidth/2, y:cy-el.offsetHeight/2 }; }   // top-left that puts the element's centre at cx,cy
+
+  function play(stage, pulls, game, api){
+    return new Promise(function(done){
+      stage.classList.add('ripping');
+      var L = document.createElement('div'); L.className = 'rx'; stage.appendChild(L);
+      var bgs = (game.rip_bgs||[]).filter(Boolean), bg = bgs.length ? bgs[Math.floor(Math.random()*bgs.length)] : null;
+      L.innerHTML = '<div class="rx-bg'+(bg?'':' space')+'"'+(bg?' style="background-image:url(&quot;'+esc(bg)+'&quot;)"':'')+'></div><div class="rx-shade"></div><div class="rx-table"></div><div class="rx-title" id="rx_t"></div><div class="rx-foot" id="rx_f"></div>';
+      var W = L.clientWidth, H = L.clientHeight, T = L.querySelector('#rx_t'), F = L.querySelector('#rx_f'), table = L.querySelector('.rx-table'), alive = true;
+      function title(a, b){ T.innerHTML = a ? esc(a)+(b?'<small>'+esc(b)+'</small>':'') : ''; }
+      function flash(col){ var f = document.createElement('div'); f.className = 'rx-flash'; if(col) f.style.setProperty('--tc', col); L.appendChild(f); setTimeout(function(){ f.remove(); }, 550); }
+      function fire(x, y, n, cols, pw){ try{ Reveal.firework(x, y, n, cols, pw); }catch(e){} }
+      function add(cls, html){ var e = document.createElement('div'); e.className = 'rx-el '+cls; e.innerHTML = html||''; L.appendChild(e); set(e, {}); return e; }
+      function finish(v){ if(!alive) return; alive = false; L.remove(); stage.classList.remove('ripping'); done(v); }
+
+      (async function(){
+        /* ---- 1. the endless carousel ---- */
+        title('PICK YOUR PACK', 'Swipe through them and tap the one that feels lucky');
+        var car = document.createElement('div'); car.className = 'rx-car'; var one = HUES.map(function(h, i){ return packHtml(h, i); }).join('');
+        car.innerHTML = '<div class="rx-track">'+one+one+one+'</div>'; L.appendChild(car);
+        var setW = car.scrollWidth/3, drift = true; car.scrollLeft = setW;
+        car.addEventListener('scroll', function(){ if(car.scrollLeft<setW*.5) car.scrollLeft += setW; else if(car.scrollLeft>setW*1.5) car.scrollLeft -= setW; });
+        car.addEventListener('pointerdown', function(){ drift = false; });
+        (function d(){ if(!drift || !car.isConnected) return; car.scrollLeft += .6; requestAnimationFrame(d); })();
+        var chosen = await new Promise(function(res){ car.addEventListener('click', function(e){ var p = e.target.closest('.rx-bp'); if(p) res(p); }); });
+        snd('pick'); buzz(20); drift = false;
+        /* ---- 2. it floats in; slide a finger across to tear it ---- */
+        var cr = chosen.getBoundingClientRect(), lr = L.getBoundingClientRect(), big = add('rx-big', packHtml(chosen.dataset.h, 0));
+        set(big, Object.assign(at(big, cr.left-lr.left+cr.width/2, cr.top-lr.top+cr.height/2), {s:cr.width/big.offsetWidth}));
+        car.classList.add('picked'); title('', '');
+        await mv(big, Object.assign(at(big, W/2, H*.47), {s:1}), 650, 'cubic-bezier(.2,1.2,.3,1)'); car.remove(); snd('whoosh');
+        big.classList.add('float'); title('RIP IT OPEN', 'Slide your finger across the top of the pack');
+        var top = big.querySelector('.top'), gap = big.querySelector('.gap'), p = 0, drag = false, lastTick = 0;
+        var finger = add('', '<div style="font-size:34px;filter:drop-shadow(0 4px 6px #000)">👆</div>'); finger.style.zIndex = 5; finger.style.pointerEvents = 'none';
+        set(finger, {x:W/2-big.offsetWidth/2-6, y:H*.47-big.offsetHeight/2+big.offsetHeight*.12});
+        var fa = finger.animate([{translate:'0 0', opacity:0},{opacity:1, offset:.15},{opacity:1, offset:.8},{translate:big.offsetWidth+'px 0', opacity:0}], {duration:1700, iterations:Infinity, easing:'ease-in-out'});
+        await new Promise(function(res){
+          var help = setTimeout(function(){ F.innerHTML = '<div class="rx-acts" style="max-width:260px"><button class="g" id="rx_auto">Rip it for me</button></div>'; F.querySelector('#rx_auto').onclick = function(){ var t0 = performance.now(), p0 = p; (function go(t){ upd(p0+(1-p0)*Math.min(1, (t-t0)/600)); if(p<.94) requestAnimationFrame(go); })(t0); }; }, 7000);
+          function upd(np){ if(np<=p) return; p = Math.min(1, np); gap.style.width = (p*100)+'%'; top.style.transform = 'rotate('+(-p*15).toFixed(2)+'deg) translateY('+(-p*5).toFixed(1)+'px)';
+            if(p-lastTick>.07){ lastTick = p; snd('reelTick'); buzz(8); var r = big.getBoundingClientRect(); fire(r.left-lr.left+r.width*p, r.top-lr.top+r.height*.15, 7, ['#fff','#ffe9a0'], 3); }
+            if(p>=.94){ clearTimeout(help); big.onpointerdown = big.onpointermove = big.onpointerup = big.onpointercancel = null; res(); } }
+          function fromEv(e){ var r = big.getBoundingClientRect(); upd((e.clientX-r.left)/r.width); }
+          big.onpointerdown = function(e){ drag = true; fa.cancel(); finger.remove(); big.classList.remove('float'); try{ big.setPointerCapture(e.pointerId); }catch(x){} fromEv(e); };
+          big.onpointermove = function(e){ if(drag) fromEv(e); };
+          big.onpointerup = big.onpointercancel = function(){ drag = false; };
+        });
+        fa.cancel(); finger.remove(); F.innerHTML = ''; big.classList.remove('float'); gap.style.width = '100%';
+        flash('#ffe9a0'); snd('crack', 1); snd('whoosh'); buzz([40,30,70]);
+        top.animate([{transform:top.style.transform, opacity:1},{transform:'translate(-70%,-320%) rotate(-80deg)', opacity:0}], {duration:520, easing:'cubic-bezier(.3,0,.7,1)', fill:'forwards'});
+        fire(W/2, H*.47-big.offsetHeight*.36, 46, ['#fff','#ffe9a0','hsl('+chosen.dataset.h+' 90% 60%)'], 7);
+        await wait(420);
+        /* ---- 3. on the table: one hand holds the pack, the other pulls the stack out ---- */
+        table.classList.add('on'); title('', '');
+        var n = pulls.length, pcx = W/2, pcy = H*.64, ps = .62, pw = big.offsetWidth*ps, ph = big.offsetHeight*ps;
+        var lh = add('rx-hand', handHtml(true)), rh = add('rx-hand', handHtml(false)), hh = lh.offsetHeight;
+        set(lh, {x:-lh.offsetWidth*.2, y:H+10, r:24}); set(rh, {x:W-rh.offsetWidth*.8, y:H+10, r:-20});
+        var cards = pulls.map(function(pl, i){ var c = add('rx-c', '<span class="tag">'+Reveal.gem(pl.tier, 20)+'</span><div class="in"><div class="f"><img src="'+esc(pl.photo_url)+'" alt="" draggable="false"></div><div class="b"><img src="logo.svg?v=2" alt=""></div></div>'); c.style.setProperty('--tc', TC[pl.tier]); c.style.zIndex = 2; c.style.opacity = 0; return c; });
+        var cw = cards[0].offsetWidth, chh = cards[0].offsetHeight, small = pw*.8/cw;
+        await mv(big, Object.assign(at(big, pcx, pcy), {s:ps, r:-4}), 650);
+        cards.forEach(function(c, i){ set(c, Object.assign(at(c, pcx, pcy-ph*.12), {s:small, r:-4})); c.style.opacity = 1; });
+        mv(lh, Object.assign(at(lh, pcx-pw*.46, pcy+ph*.30+hh*.30), {r:24}), 520);
+        await mv(rh, Object.assign(at(rh, pcx+pw*.34, pcy-ph*.5+hh*.44), {r:-20}), 560); snd('pick'); buzz(15); await wait(160);
+        snd('riffle'); var lift = ph*.9;
+        cards.forEach(function(c, i){ mv(c, Object.assign(at(c, pcx, pcy-ph*.12-lift), {r:-2}), 800, 'cubic-bezier(.3,.1,.3,1)'); });
+        await mv(rh, Object.assign(at(rh, pcx+pw*.34, pcy-ph*.5+hh*.44-lift), {}), 800, 'cubic-bezier(.3,.1,.3,1)');
+        var ccx = W/2, ccy = H*.38, pileX = W*.85, pileY = H*.71;
+        mv(big, Object.assign(at(big, W*.14, H*.71), {s:.28, r:-16}), 650); mv(lh, {y:H+20}, 600);
+        cards.forEach(function(c, i){ mv(c, Object.assign(at(c, ccx+Math.min(i, 5)*2.5, ccy-Math.min(i, 5)*2.5), {s:1, r:(i%2?1.5:-1.5)*(i?1:0)}), 650); });
+        cards.forEach(function(c, i){ c.style.zIndex = 5+(n-i); });
+        var hold = Object.assign(at(rh, ccx+cw*.50, ccy+chh*.5+hh*.33), {r:-26}); rh.style.zIndex = 40;
+        await mv(rh, hold, 650);
+        /* ---- 4. one card at a time: keep or sell, then the hand slides it onto the table ---- */
+        var kept = 0, soldC = 0, soldN = 0;
+        for(var i=0;i<n;i++){
+          var pl = pulls[i], c = cards[i], lv = ({floor:0, mid:1, legendary:2, grand:3})[pl.tier]||0, col = TC[pl.tier];
+          title(n>1 ? 'CARD '+(i+1)+' OF '+n : '', ''); c.classList.add('face'); snd('whoosh'); await wait(380);
+          snd('win', lv); buzz([[15],[20,40,20],[30,50,30,50,60],[60,40,60,40,60,40,200]][lv]);
+          var cols = lv===3 ? ['#ffc83d','#ff9d2e','#fff3c4','#fff'] : lv===2 ? ['#c264ff','#ecd2ff','#fff','#ff7ad9'] : lv===1 ? ['#2fd0ff','#c9f3ff','#fff'] : ['#8fa0cf','#fff'];
+          for(var k=0;k<[1,3,6,12][lv];k++) (function(k){ setTimeout(function(){ if(!alive) return; fire(k?W*(.15+Math.random()*.7):ccx, k?H*(.1+Math.random()*.4):ccy, [24,44,64,84][lv], cols, [5,7,9,11][lv]); if(lv) snd('pop'); }, k*320); })(k);
+          if(lv>=2) flash(col);
+          F.style.setProperty('--tc', col);
+          F.innerHTML = '<div class="rx-info" style="--tc:'+col+'"><div class="nm">'+esc(pl.name||'')+'</div><div class="vl">'+api.money(pl.value_cents)+'</div></div><div class="rx-acts"><button class="s" data-c="sell">Sell back<br>+'+api.money(pl.buyback_cents)+'</button><button class="k" data-c="keep">Keep<br>in My Cards</button></div>';
+          var choice = await new Promise(function(res){ F.querySelectorAll('button').forEach(function(b){ b.onclick = function(){ F.querySelectorAll('button').forEach(function(x){ x.disabled = true; }); res(b.dataset.c); }; }); });
+          var ok = await api.decide(pl, choice); F.innerHTML = '';
+          if(ok && choice==='sell'){ soldN++; soldC += pl.buyback_cents; } else kept++;
+          snd('riffle'); c.style.zIndex = 3+i; if(ok && choice==='sell') c.style.filter = 'grayscale(.75) brightness(.7)';
+          var to = Object.assign(at(c, pileX-(i%4)*6, pileY-(i%3)*6), {s:.25, r:6+((i*37)%22)});
+          mv(rh, Object.assign(at(rh, pileX+cw*.10, pileY+hh*.36), {r:-30}), 900, 'cubic-bezier(.4,0,.3,1)');
+          await mv(c, to, 900, 'cubic-bezier(.4,0,.3,1)');
+          if(i<n-1) await mv(rh, hold, 520);
+        }
+        /* ---- 5. hands clear the table ---- */
+        title('', ''); mv(lh, Object.assign(at(lh, W*.14, H*.71+hh*.36), {r:20}), 450); await wait(380); snd('riffle');
+        cards.forEach(function(c){ mv(c, {y:H+60}, 700, 'cubic-bezier(.5,0,.8,.4)'); }); mv(big, {y:H+60}, 700, 'cubic-bezier(.5,0,.8,.4)'); mv(lh, {y:H+80}, 700, 'cubic-bezier(.5,0,.8,.4)'); await mv(rh, {y:H+80}, 700, 'cubic-bezier(.5,0,.8,.4)');
+        var end = document.createElement('div'); end.className = 'rx-end';
+        end.innerHTML = '<h2>ALL RIPPED!</h2><p>'+n+' card'+(n===1?'':'s')+' · '+(kept ? kept+' kept in My Cards' : '')+(kept && soldN ? ' · ' : '')+(soldN ? soldN+' sold for +'+api.money(soldC) : '')+'</p><div class="rx-acts"><button class="k" id="rx_again">Rip again</button><button class="g" id="rx_home">Back to home screen</button></div>';
+        L.appendChild(end); end.querySelector('#rx_again').onclick = function(){ snd('click'); finish('again'); }; end.querySelector('#rx_home').onclick = function(){ snd('click'); finish('home'); };
+      })().catch(function(e){ console.error(e); finish('home'); });
+    });
+  }
+  window.HRRip = { play:play };
+})();

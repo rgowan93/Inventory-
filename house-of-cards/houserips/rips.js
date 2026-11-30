@@ -151,7 +151,7 @@
   function paintBal(){ var b = document.getElementById('balv'); if(b && S.me) b.textContent = money(S.me.credits_cents); }
   function paint(){
     if(!S.me) return; S.view = 'main';
-    var open = S.pulls.filter(function(p){ return p.decision==='pending' || (p.decision==='kept' && !p.redeem && p.decided_at && (Date.now()-new Date(p.decided_at).getTime())>=30*86400000); }).length;
+    var open = S.pulls.filter(function(p){ return p.decision==='pending' || p.decision==='kept'; }).length;   // every card in My Cards
     var h = '';
     if(TEST) h += '<div class="testbar"><div><button id="t_back">'+(S.me.demo?'‹ Exit demo':'‹ Staff page')+'</button>'+(S.me.demo?'DEMO MODE · BIG HITS 10× EASIER · NOT REAL':'TEST MODE · NOT REAL MONEY')+' <button id="t_add">+ Test money</button><button id="t_reset">Reset</button></div></div>';
     else if(S.me.is_beta) h += '<div class="testbar"><div>BETA TESTER · TEST MONEY ONLY <button id="t_add">+ Test money</button></div></div>';
@@ -188,10 +188,11 @@
   }
   function paintGame(m, g){
     var o = oddsOf(g), revs = (g.reveals||['reel']).filter(function(k){ return k!=='instant'; }).concat(['instant']), rv = revs.indexOf(S.rv)>=0 ? S.rv : null;   // nothing chosen until the customer picks
-    var maxQ = Math.min(10, o.n), qtys = [1,3,5,10].filter(function(q){ return q<=Math.max(1,maxQ); }); if(S.qty>maxQ) S.qty = Math.max(1, qtys[qtys.length-1]||1);
+    var maxQ = o.n>0 ? 10 : 0, qtys = [1,3,5,10].filter(function(q){ return q<=Math.max(1,maxQ); }); if(S.qty>maxQ) S.qty = Math.max(1, qtys[qtys.length-1]||1);
     var total = g.price_cents*S.qty, can = o.n>0 && S.me.credits_cents>=total;
-    var h = '<button class="back" id="g_back">‹ All packs</button><div class="hero"><div class="art" id="g_art" role="button" aria-label="Zoom in">'+HRArt.html(g.art_url, g.art_style)+'</div><div><h1>'+esc(g.name)+'</h1><div class="p">'+money(g.price_cents)+'</div><small>'+Number(g.opened).toLocaleString()+' opened · '+o.n+' cards in the pack</small></div></div>';
+    var h = '<button class="back" id="g_back">‹ All packs</button><div class="hero"><div class="art" id="g_art" role="button" aria-label="Zoom in">'+HRArt.html(g.art_url, g.art_style)+'</div><div><h1>'+esc(g.name)+'</h1><div class="p">'+money(g.price_cents)+'</div><small>'+Number(g.opened).toLocaleString()+' opened · '+g.cards.filter(function(c){ return c.qty>0; }).length+' cards in the pool</small></div></div>';
     h += '<div class="sec'+(rv?'':' need')+'" id="g_how"><h2>How do you want to open it?</h2><div class="opts">'+revs.map(function(k){ return '<button class="opt '+(k===rv?'on':'')+'" data-rv="'+k+'">'+Reveal.nameFor(k, g)+'</button>'; }).join('')+'</div></div>';
+    h += '<div class="sec" id="g_hits" style="display:none"><h2>Recent hits</h2><div class="hits" id="g_hitrow"></div></div>';
     var have = TIERS.filter(function(t){ return g.cards.some(function(c){ return c.tier===t; }); }), flt = have.indexOf(S.flt)>=0 ? S.flt : 'all';
     var shown = g.cards.filter(function(c){ return flt==='all' || c.tier===flt; });
     h += '<div class="sec"><h2 style="display:flex;justify-content:space-between"><span>Card pool</span><span>'+g.cards.length+' items</span></h2>'+
@@ -205,6 +206,7 @@
     h += '<div class="sec" style="font-size:12px;color:var(--mute)"><h2>Fair play</h2>Every pull is decided on our server from a locked seed before the animation starts. Seed fingerprint: <span style="word-break:break-all;color:var(--ink)">'+esc(g.seed_hash)+'</span></div><div style="height:70px"></div>';
     h += '<div class="buybar"><div><button class="cta" id="g_buy" '+(o.n>0?'':'disabled')+'>'+(o.n<=0?'Sold out':!rv?'Choose how to open it':can?'Buy now · '+money(total):'Add funds · need '+money(total))+'</button></div></div>';
     m.innerHTML = h;
+    paintHits(g); if(!S.hits || S.hits.g!==g.id) loadHits(g, false);
     if(S.enter){ S.enter = false; var hp = m.querySelector('#g_art .pa'); if(hp) hp.classList.add('enter'); }     // the card rises into place when the pack page opens
     document.getElementById('g_back').onclick = function(){ Reveal.Snd.click(); S.game = null; paint(); };
     m.querySelectorAll('[data-rv]').forEach(function(b){ b.onclick = function(){ Reveal.unlock(); Reveal.Snd.pick(); S.rv = b.dataset.rv; paint(); }; });
@@ -256,6 +258,25 @@
   /* ------------------------------------------------------------ buy + reveal */
   var stage = document.getElementById('stage'), skipBtn = document.getElementById('st_skip'), countEl = document.getElementById('st_count');
   function clientSeed(){ var a = new Uint8Array(9); crypto.getRandomValues(a); return Array.from(a, function(b){ return b.toString(16).padStart(2,'0'); }).join(''); }
+  /* recent hits on this pack (mid tier and up): scroll sideways for older ones, tap one for who pulled it and when */
+  function ago(at){ var s = Math.max(0, (Date.now() - new Date(at).getTime())/1000); return s<60 ? 'just now' : s<3600 ? Math.floor(s/60)+' min ago' : s<86400 ? Math.floor(s/3600)+(Math.floor(s/3600)===1?' hour ago':' hours ago') : Math.floor(s/86400)+(Math.floor(s/86400)===1?' day ago':' days ago'); }
+  async function loadHits(g, more){
+    if(S.hitBusy) return; S.hitBusy = true; if(!more) S.hits = { g:g.id, list:[], end:false };
+    var H = S.hits, last = more && H.list.length ? H.list[H.list.length-1].id : null, r = await rpc('rips_hits', {p_token:S.token, p_game:g.id, p_before:last}); S.hitBusy = false;
+    if(!r || !r.ok || S.hits!==H){ if(S.hits===H) H.end = true; return; } H.list = H.list.concat(r.hits); if(r.hits.length<30) H.end = true; paintHits(g);
+  }
+  function paintHits(g){
+    var box = document.getElementById('g_hits'), row = document.getElementById('g_hitrow'), H = S.hits; if(!box || !row) return;
+    if(!H || H.g!==g.id || !H.list.length){ box.style.display = 'none'; return; }
+    var x = row.scrollLeft; box.style.display = '';
+    row.innerHTML = H.list.map(function(t, i){ return '<button data-hit="'+i+'" style="--tc:'+TC[t.tier]+'"><div class="hp">'+cardPhoto(t.photo_url)+'</div><b>'+money(t.value_cents)+'</b><small>'+esc(t.by)+'</small></button>'; }).join('')+(H.end ? '' : '<button class="more" id="g_hitmore">Older hits</button>');
+    row.scrollLeft = x;
+    row.querySelectorAll('[data-hit]').forEach(function(b){ b.onclick = function(){ var t = H.list[Number(b.dataset.hit)];
+      var s = sheet('<div style="display:flex;gap:14px;align-items:center"><div style="width:110px;flex:none;border-radius:10px;overflow:hidden;border:3px solid '+TC[t.tier]+';box-shadow:0 0 22px -4px '+TC[t.tier]+'">'+cardPhoto(t.photo_url)+'</div><div><div>'+Reveal.gem(t.tier, 22)+'</div><h2 style="margin:4px 0 2px">'+esc(t.name||'Card')+'</h2><div style="font-size:26px;font-weight:900;color:'+TC[t.tier]+'">'+money(t.value_cents)+'</div><p style="margin:8px 0 0">Pulled by <b style="color:var(--ink)">'+esc(t.by)+'</b><br>'+ago(t.at)+' · '+new Date(t.at).toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'})+'</p></div></div><button class="btn" id="sh_close" style="width:100%;margin-top:16px">Close</button>');
+      s.querySelector('#sh_close').onclick = closeSheet; }; });
+    var mo = document.getElementById('g_hitmore'); if(mo) mo.onclick = function(){ loadHits(g, true); };
+    row.onscroll = function(){ if(!H.end && row.scrollLeft+row.clientWidth > row.scrollWidth-160) loadHits(g, true); };
+  }
   async function buy(g, qty, kind){
     if(S.busy) return; S.busy = true;
     stage.classList.add('on'); skipBtn.hidden = true; countEl.textContent = ''; Reveal.charge();
@@ -266,9 +287,15 @@
     if(r.game){ var i = S.games.findIndex(function(x){ return String(x.id)===String(g.id); }); if(i>=0) S.games[i] = r.game; }
     if(r.bought<qty) toast('Only '+r.bought+' left, so you were charged for '+r.bought+'.');
     await pre;
-    await runPulls(r.pulls, g, kind);
+    var out = await runPulls(r.pulls, g, kind);
     S.pulls = r.pulls.filter(function(p){ return p.decision!=='sold'; }).concat(S.pulls);   // show kept / undecided right away
-    endStage(); paint(); refresh(true);
+    S.hits = null; endStage(); paint(); refresh(true);
+    if(out==='again') ripAgain(g);
+  }
+  function ripAgain(g0){
+    var g = game(g0.id)||g0, s = sheet('<h2>Rip again · '+esc(g.name)+'</h2><p>How many packs this time?</p><div class="amts">'+[1,3,5,10].map(function(q){ return '<button class="btn" data-q="'+q+'">'+q+'<br><small style="color:var(--mute)">'+money(g.price_cents*q)+'</small></button>'; }).join('')+'</div><button class="btn" id="sh_close" style="width:100%;margin-top:10px">Not now</button>');
+    s.querySelector('#sh_close').onclick = closeSheet;
+    s.querySelectorAll('[data-q]').forEach(function(b){ b.onclick = function(){ var q = Number(b.dataset.q); closeSheet(); if(S.me.credits_cents < g.price_cents*q){ if(S.me.is_beta || TEST) testAdd(); else openAddFunds(); return; } Reveal.unlock(); buy(g, q, 'rip'); }; });
   }
   function endStage(){ stage.classList.remove('on'); Reveal.reset(); S.busy = false; }
   async function decide(p, choice){
@@ -284,7 +311,8 @@
     });
   }
   async function runPulls(pulls, g, kind){
-    if(kind==='instant'){ skipBtn.hidden = true; stage.onpointerdown = null; await summary(pulls, true); return; }   // show every pull at once, then choose
+    if(kind==='instant'){ skipBtn.hidden = true; stage.onpointerdown = null; await summary(pulls, true); return; }
+    if(kind==='rip' && window.HRRip){ skipBtn.hidden = true; countEl.textContent = ''; stage.onpointerdown = null; Reveal.reset(); return await HRRip.play(stage, pulls, g, { money:money, decide:decide }); }   // show every pull at once, then choose
     var all = false; skipBtn.onclick = function(){ all = true; Reveal.abort(); };
     stage.onpointerdown = function(e){ if(e.target.closest('button,.pk,.result,.vault,.egg,.ctl')) return; Reveal.skip(); };
     for(var i=0;i<pulls.length;i++){
@@ -358,7 +386,9 @@
     };
     m.querySelectorAll('[data-s]').forEach(function(b){ b.onclick = async function(){ var p = find(b.dataset.s); if(p.decision==='kept' && !confirm('Sell this card back for '+money(p.buyback_cents)+' in credits?')) return; b.disabled = true; if(await decide(p, 'sell')) toast('Sold for '+money(p.buyback_cents)); refresh(true); }; });
     m.querySelectorAll('[data-k]').forEach(function(b){ b.onclick = async function(){ b.disabled = true; if(await decide(find(b.dataset.k), 'keep')) toast('Stored in My Cards'); refresh(true); }; });
-    function redeem(b, on){ b.onclick = async function(){ b.disabled = true; var r = await rpc('rips_redeem', {p_token:S.token, p_pull:Number(on?b.dataset.r:b.dataset.x), p_on:on}); toast(r && r.ok ? (on?'Staff has been notified':'Back in My Cards') : ((r&&r.error)||'Try again.')); refresh(true); }; }
+    function redeem(b, on){ b.onclick = async function(){
+      if(on){ var ok = await new Promise(function(res){ var sh = sheet('<h2>Redeem this card</h2><p>We source each card when you ask for it. Depending on the market and availability it can take <b style="color:var(--ink)">up to 4 weeks</b> from today before your card is ready. We will hand it to you at a House of Cards show.</p><p>You can cancel the request and sell the card back for credits any time before it is handed over.</p><button class="cta" id="rd_go">Request my card</button><button class="btn" id="rd_no" style="width:100%;margin-top:8px">Not now</button>'); sh.querySelector('#rd_go').onclick = function(){ closeSheet(); res(true); }; sh.querySelector('#rd_no').onclick = function(){ closeSheet(); res(false); }; }); if(!ok) return; }
+      b.disabled = true; var r = await rpc('rips_redeem', {p_token:S.token, p_pull:Number(on?b.dataset.r:b.dataset.x), p_on:on}); toast(r && r.ok ? (on?'Requested. It can take up to 4 weeks to source.':'Back in My Cards') : ((r&&r.error)||'Try again.')); refresh(true); }; }
     m.querySelectorAll('[data-r]').forEach(function(b){ redeem(b, true); }); m.querySelectorAll('[data-x]').forEach(function(b){ redeem(b, false); });
   }
 
@@ -516,5 +546,5 @@
   }
   if('serviceWorker' in navigator){ try{ navigator.serviceWorker.register('sw.js', {scope:'./'}); }catch(e){} }
   window.HR = { S:S, refresh:refresh, rpc:rpc, money:money, esc:esc, toast:toast, sheet:sheet, closeSheet:closeSheet, paint:paint, TEST:TEST };
-  var bs = document.createElement('script'); bs.src = 'battle.js?v=20261212a'; bs.onload = boot; bs.onerror = boot; document.body.appendChild(bs);   // the arena needs HR above, so it loads after this file
+  var nl = 0; ['rip.js?v=20261213a', 'battle.js?v=20261213a'].forEach(function(u){ var sc = document.createElement('script'); sc.src = u; sc.onload = sc.onerror = function(){ if(++nl===2) boot(); }; document.body.appendChild(sc); });   // the arena needs HR above, so it loads after this file
 })();

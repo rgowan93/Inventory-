@@ -320,7 +320,7 @@
   function isEgg(game){ return !!(game && /pok[eé]mon/i.test(game.category_name||'')); }   // this category hatches an egg instead of breaking a vault
   window.Reveal = {
     TC:TC, TL:TL, gem:gem, NAMES:{ reel:'Reel', wheel:'Wheel', pick:'Pick a Card', vault:'Vault', instant:'Instant' }, isEgg:isEgg,
-    nameFor:function(k, game){ return k==='vault' && isEgg(game) ? 'Hatch' : ({ reel:'Reel', wheel:'Wheel', pick:'Pick a Card', vault:'Vault', instant:'Instant' })[k]; },
+    nameFor:function(k, game){ return k==='vault' && isEgg(game) ? 'Hatch' : ({ reel:'Reel', wheel:'Wheel', pick:'Pick a Card', vault:'Vault', instant:'Instant', rip:'Rip' })[k]; },
     Snd:Snd, unlock:ac, preload:preload, charge:charge, reset:reset, skip:skip, abort:abort, showResult:showResult, firework:firework,
     play:function(kind, pull, game, fast){ reset(); var m = document.getElementById('mech'); return (kind==='vault' && isEgg(game) ? egg : (MECH[kind]||reel))(m, pull, game, !!fast); }
   };
