@@ -121,7 +121,7 @@
     h += '<div class="top"><div class="brand"><img src="logo.svg?v=2" alt=""><span class="wm">HOUSE <em>RIPS</em></span></div><div class="bal"><b id="balv">'+money(S.me.credits_cents)+'</b><button id="addf" aria-label="Add funds">+</button></div></div><main id="main"></main>';
     h += '<nav class="nav"><div>'+['packs','cards','refer','account'].map(function(t){ return '<button data-tab="'+t+'" class="'+(S.tab===t?'on':'')+'">'+IC[t]+(t==='packs'?'Packs':t==='cards'?'My Cards':t==='refer'?'Refer':'Account')+(t==='cards'&&open?'<span class="dot">'+open+'</span>':'')+'</button>'; }).join('')+'</div></nav>';
     var y = window.scrollY; app.innerHTML = h;
-    app.querySelectorAll('.nav button').forEach(function(b){ b.onclick = function(){ S.tab = b.dataset.tab; S.game = null; S.hist = null; paint(); window.scrollTo(0,0); if(S.tab==='account') loadHist(); if(S.tab==='refer') loadRef(); }; });
+    app.querySelectorAll('.nav button').forEach(function(b){ b.onclick = function(){ S.tab = b.dataset.tab; S.game = null; S.hist = null; S.bulk = null; paint(); window.scrollTo(0,0); if(S.tab==='account') loadHist(); if(S.tab==='refer') loadRef(); }; });
     document.getElementById('addf').onclick = openAddFunds;
     if(TEST){ document.getElementById('t_add').onclick = testAdd; document.getElementById('t_reset').onclick = testReset; }
     var m = document.getElementById('main');
@@ -274,14 +274,32 @@
   /* ------------------------------------------------------------ my cards */
   function paintCards(m){
     var pend = S.pulls.filter(function(p){ return p.decision==='pending'; }), kept = S.pulls.filter(function(p){ return p.decision==='kept' && !p.redeem; }), red = S.pulls.filter(function(p){ return p.decision==='kept' && p.redeem; });
-    function row(p, btns){ return '<div class="li tier" style="--tc:'+TC[p.tier]+'"><div class="ph">'+cardPhoto(p.photo_url)+'</div><div class="g"><b>'+esc(p.name||'Card')+'</b><small style="display:flex;align-items:center;gap:6px;color:var(--good);font-weight:800;font-size:15px">'+Reveal.gem(p.tier, 16)+money(p.value_cents)+'</small></div><div style="display:flex;flex-direction:column;gap:6px">'+btns+'</div></div>'; }
+    var bulk = S.bulk, sellable = pend.concat(kept);
+    if(bulk){ Object.keys(bulk).forEach(function(id){ if(!sellable.some(function(p){ return String(p.id)===id; })) delete bulk[id]; }); }
+    function row(p, btns){ if(bulk && !p.redeem) btns = '<span class="ck'+(bulk[p.id]?' on':'')+'">'+(bulk[p.id]?'✓':'')+'</span><small style="color:var(--mute);font-weight:700">+'+money(p.buyback_cents)+'</small>';
+      return '<div class="li tier'+(bulk && !p.redeem?' pickable':'')+(bulk && bulk[p.id]?' picked':'')+'"'+(bulk && !p.redeem?' data-bk="'+p.id+'"':'')+' style="--tc:'+TC[p.tier]+'"><div class="ph">'+cardPhoto(p.photo_url)+'</div><div class="g"><b>'+esc(p.name||'Card')+'</b><small style="display:flex;align-items:center;gap:6px;color:var(--good);font-weight:800;font-size:15px">'+Reveal.gem(p.tier, 16)+money(p.value_cents)+'</small></div><div style="display:flex;flex-direction:column;gap:6px">'+btns+'</div></div>'; }
     function bt(cls, attr, id, label){ return '<button class="btn '+cls+'" style="padding:8px 10px;font-size:13px" data-'+attr+'="'+id+'">'+label+'</button>'; }
     var h = '';
+    if(sellable.length>1 || bulk) h += bulk ? '<div class="row" style="margin-bottom:10px"><button class="btn" id="bk_all">'+(Object.keys(bulk).length===sellable.length?'Clear all':'Select all')+'</button><button class="btn" id="bk_off">Cancel</button></div>' : '<button class="btn" id="bk_on" style="width:100%;margin-bottom:10px">Sell several at once</button>';
     if(pend.length) h += '<div class="sec"><h2>Choose: keep or sell back</h2>'+pend.map(function(p){ return row(p, bt('good','s',p.id,'Sell +'+money(p.buyback_cents))+bt('','k',p.id,'Keep')); }).join('')+'</div>';
     h += '<div class="sec"><h2>My cards</h2>'+(kept.length ? kept.map(function(p){ return row(p, bt('gold','r',p.id,'Redeem')+bt('good','s',p.id,'Sell +'+money(p.buyback_cents))); }).join('')+'<p style="color:var(--mute);font-size:13px;margin:6px 0 0">Your cards stay here as long as you like. Sell one back for credits, or tap Redeem when you want staff to hand it to you.</p>' : '<div class="empty" style="padding:20px">Cards you keep are stored here. You can sell them back or redeem them any time.</div>')+'</div>';
     if(red.length) h += '<div class="sec"><h2>Waiting for staff to hand over</h2>'+red.map(function(p){ return row(p, bt('','x',p.id,'Cancel')); }).join('')+'<p style="color:var(--mute);font-size:13px;margin:6px 0 0">Show this screen at the House of Cards table or shop to collect.</p></div>';
+    if(bulk){ var ids = Object.keys(bulk), sum = ids.reduce(function(a, id){ var p = sellable.find(function(x){ return String(x.id)===id; }); return a+(p?p.buyback_cents:0); }, 0);
+      h += '<div style="height:70px"></div><div class="buybar"><div><button class="cta" id="bk_go" '+(ids.length?'':'disabled')+'>'+(ids.length?'Sell '+ids.length+' card'+(ids.length===1?'':'s')+' · +'+money(sum):'Tap the cards you want to sell')+'</button></div></div>'; }
     m.innerHTML = h;
     function find(id){ return S.pulls.find(function(x){ return String(x.id)===String(id); }); }
+    var e1;
+    if((e1 = document.getElementById('bk_on'))) e1.onclick = function(){ S.bulk = {}; paint(); };
+    if((e1 = document.getElementById('bk_off'))) e1.onclick = function(){ S.bulk = null; paint(); };
+    if((e1 = document.getElementById('bk_all'))) e1.onclick = function(){ var all = Object.keys(bulk).length===sellable.length; S.bulk = {}; if(!all) sellable.forEach(function(p){ S.bulk[p.id] = 1; }); paint(); };
+    m.querySelectorAll('[data-bk]').forEach(function(r){ r.onclick = function(){ if(bulk[r.dataset.bk]) delete bulk[r.dataset.bk]; else bulk[r.dataset.bk] = 1; paint(); }; });
+    if((e1 = document.getElementById('bk_go'))) e1.onclick = async function(){
+      var list = Object.keys(bulk).map(find).filter(Boolean), total = list.reduce(function(a,p){ return a+p.buyback_cents; }, 0);
+      if(!list.length || !confirm('Sell '+list.length+' card'+(list.length===1?'':'s')+' back for '+money(total)+' in credits? This cannot be undone.')) return;
+      S.busy = true; e1.disabled = true; var done = 0, got = 0;
+      for(var i=0;i<list.length;i++){ e1.textContent = 'Selling '+(i+1)+' of '+list.length+'…'; if(await decide(list[i], 'sell')){ done++; got += list[i].buyback_cents; } }
+      S.busy = false; S.bulk = null; toast(done===list.length ? 'Sold '+done+' card'+(done===1?'':'s')+' for '+money(got) : 'Sold '+done+' of '+list.length+' ('+money(got)+'). The rest are still in My Cards.'); refresh(true);
+    };
     m.querySelectorAll('[data-s]').forEach(function(b){ b.onclick = async function(){ var p = find(b.dataset.s); if(p.decision==='kept' && !confirm('Sell this card back for '+money(p.buyback_cents)+' in credits?')) return; b.disabled = true; if(await decide(p, 'sell')) toast('Sold for '+money(p.buyback_cents)); refresh(true); }; });
     m.querySelectorAll('[data-k]').forEach(function(b){ b.onclick = async function(){ b.disabled = true; if(await decide(find(b.dataset.k), 'keep')) toast('Stored in My Cards'); refresh(true); }; });
     function redeem(b, on){ b.onclick = async function(){ b.disabled = true; var r = await rpc('rips_redeem', {p_token:S.token, p_pull:Number(on?b.dataset.r:b.dataset.x), p_on:on}); toast(r && r.ok ? (on?'Staff has been notified':'Back in My Cards') : ((r&&r.error)||'Try again.')); refresh(true); }; }
