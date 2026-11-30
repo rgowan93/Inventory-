@@ -24,6 +24,30 @@
       '.pa .pa-card img{width:100%;height:100%;object-fit:cover;display:block}'+
       '.pa.slab .pa-card{left:31.5%;top:22%;width:37%;transform:none;border-radius:3%;box-shadow:0 2px 8px rgba(0,0,0,.6)}'+
       '.pa.slab .pa-glow{top:54%;height:34%;opacity:.55}'+
+      /* life: the card floats, the glow breathes, sparkles twinkle, the slab catches the light */
+      '.pa .pa-card{animation:paFloat 3.8s ease-in-out infinite;will-change:transform}'+
+      '.pa.slab .pa-card{animation:paSlab 4.6s ease-in-out infinite}'+
+      '.pa .pa-glow{animation:paGlow 3s ease-in-out infinite}'+
+      '.pa .pa-sp{position:absolute;z-index:4;width:7%;aspect-ratio:1;background:#fff;clip-path:polygon(50% 0,60% 40%,100% 50%,60% 60%,50% 100%,40% 60%,0 50%,40% 40%);opacity:0;animation:paTwinkle 2.6s ease-in-out infinite;pointer-events:none}'+
+      '.pa.slab::after{content:"";position:absolute;z-index:4;left:19%;top:4%;width:62%;height:79%;border-radius:4%;background:linear-gradient(115deg,transparent 38%,rgba(255,255,255,.42) 50%,transparent 62%);background-size:260% 100%;animation:paSheen 4.2s ease-in-out infinite;pointer-events:none}'+
+      '.pa.enter .pa-card{animation:paEnter .7s cubic-bezier(.2,.9,.3,1.25) both, paFloat 3.8s ease-in-out .7s infinite}'+
+      '.pa.slab.enter .pa-card{animation:paEnterSlab .6s cubic-bezier(.2,.9,.3,1.2) both, paSlab 4.6s ease-in-out .6s infinite}'+
+      '.pa.pop .pa-card{animation:paPop .42s cubic-bezier(.2,.9,.3,1.5) forwards}'+
+      '.pa.slab.pop .pa-card{animation:paPopSlab .42s cubic-bezier(.2,.9,.3,1.5) forwards}'+
+      '.pa.pop .pa-glow{animation:paFlash .42s ease-out forwards}'+
+      '.pa.pop .pa-front,.pa.pop .pa-back{animation:paShake .42s ease-out}'+
+      '@keyframes paFloat{0%,100%{transform:rotate(-3deg) translateY(0)}50%{transform:rotate(-1.500deg) translateY(-6%)}}'+
+      '@keyframes paSlab{0%,100%{transform:translateY(0)}50%{transform:translateY(-2.500%)}}'+
+      '@keyframes paGlow{0%,100%{opacity:.55;transform:scale(1)}50%{opacity:.95;transform:scale(1.12)}}'+
+      '@keyframes paTwinkle{0%,100%{opacity:0;transform:scale(.3) rotate(0)}50%{opacity:.95;transform:scale(1) rotate(45deg)}}'+
+      '@keyframes paSheen{0%,55%{background-position:120% 0}100%{background-position:-60% 0}}'+
+      '@keyframes paEnter{from{transform:rotate(-12deg) translateY(55%) scale(.6);opacity:0}to{transform:rotate(-3deg) translateY(0) scale(1);opacity:1}}'+
+      '@keyframes paEnterSlab{from{transform:scale(.6);opacity:0}to{transform:scale(1);opacity:1}}'+
+      '@keyframes paPop{to{transform:rotate(0deg) translateY(-16%) scale(1.16)}}'+
+      '@keyframes paPopSlab{to{transform:translateY(-4%) scale(1.1)}}'+
+      '@keyframes paFlash{to{opacity:1;transform:scale(1.5)}}'+
+      '@keyframes paShake{0%,100%{transform:translateX(0)}25%{transform:translateX(-2%)}55%{transform:translateX(2%)}80%{transform:translateX(-1%)}}'+
+      '@media (prefers-reduced-motion:reduce){.pa .pa-card,.pa .pa-glow,.pa .pa-sp,.pa.slab::after{animation:none!important}}'+
       '.pa .pa-none{position:absolute;inset:0;z-index:2;display:grid;place-items:center;color:#8d95b3;font-size:12px;text-align:center;padding:0 22%}';
     document.head.appendChild(s);
   }
@@ -62,7 +86,8 @@
     THEMES: THEMES,
     html: function(url, style){
       css(); var key = THEMES[style] ? style : 'chest-gold', t = THEMES[key], id = 'pa'+(++n), parts = key==='slab' ? slab(t, id) : chest(t, id);
-      return '<div class="pa'+(key==='slab'?' slab':'')+'" style="--pg:'+t.glow+'">'+parts.back+'<div class="pa-glow"></div>'+
+      var d = (n*0.37)%2.4, sp = '<i class="pa-sp" style="left:14%;top:22%;animation-delay:'+(d).toFixed(2)+'s"></i><i class="pa-sp" style="right:12%;top:38%;width:5%;animation-delay:'+(d+0.9).toFixed(2)+'s"></i><i class="pa-sp" style="left:24%;top:54%;width:4.5%;animation-delay:'+(d+1.7).toFixed(2)+'s"></i>';
+      return '<div class="pa'+(key==='slab'?' slab':'')+'" style="--pg:'+t.glow+'">'+parts.back+'<div class="pa-glow"></div>'+(url?sp:'')+
         (url ? '<div class="pa-card"><img src="'+esc(url)+'" alt="" loading="lazy" decoding="async"></div>' : '<div class="pa-none">Add a card image</div>')+parts.front+'</div>';
     }
   };

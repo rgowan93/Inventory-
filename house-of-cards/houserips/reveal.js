@@ -59,6 +59,9 @@
   function gate(k, ms){ var n = performance.now(); if(n-(lastSnd[k]||0) < ms) return false; lastSnd[k] = n; return true; }
   var Snd = {
     click: function(){ tone(720, .05, 'square', .07); },
+    chest: function(){ tone(190, .14, 'sine', .5, 0, 85); noise(.09, .35, 0, 'lowpass', 700, 200); tone(310, .2, 'sawtooth', .05, .03, 430); [1568, 2093, 2637, 3136].forEach(function(f, i){ tone(f, .22, 'sine', .11, .12+i*.055); }); },   // lid thunk, hinge creak, sparkle
+    slab: function(){ tone(2400, .4, 'sine', .16); tone(3600, .32, 'sine', .08, .01); tone(4800, .2, 'sine', .04, .02); noise(.16, .1, 0, 'bandpass', 3200, 900, 1.5); },                                  // glass case "tink"
+    pick: function(){ tone(520, .07, 'triangle', .16); tone(780, .12, 'triangle', .12, .05); },
     wheelTick: function(){ if(!gate('wt', 26)) return; tone(1900, .028, 'square', .13); noise(.02, .22, 0, 'highpass', 3500); tone(260, .03, 'triangle', .1); },   // the pin snapping over a peg
     reelTick: function(){ if(!gate('rt', 26)) return; tone(980, .03, 'triangle', .16); noise(.018, .12, 0, 'bandpass', 2600, 0, 3); },
     riffle: function(ms){ var n = Math.round((ms||600)/34); for(var i=0;i<n;i++) noise(.03, .16+Math.random()*.12, i*.034, 'bandpass', 2200+Math.random()*2200, 0, 2); },
@@ -271,7 +274,7 @@
   var MECH = { reel:reel, wheel:wheel, pick:pick, vault:vault };
   window.Reveal = {
     TC:TC, TL:TL, gem:gem, NAMES:{ reel:'Reel', wheel:'Wheel', pick:'Pick a Card', vault:'Vault', instant:'Instant' },
-    Snd:Snd, preload:preload, charge:charge, reset:reset, skip:skip, abort:abort, showResult:showResult, firework:firework,
+    Snd:Snd, unlock:ac, preload:preload, charge:charge, reset:reset, skip:skip, abort:abort, showResult:showResult, firework:firework,
     play:function(kind, pull, game, fast){ reset(); var m = document.getElementById('mech'); return (MECH[kind]||reel)(m, pull, game, !!fast); }
   };
 })();

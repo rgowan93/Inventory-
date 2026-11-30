@@ -150,7 +150,12 @@
       return '<button class="pack" data-g="'+g.id+'">'+(g.status!=='live'?'<span class="tag">'+esc(g.status.toUpperCase())+'</span>':(o.n<=0?'<span class="tag">SOLD OUT</span>':''))+'<div class="art">'+HRArt.html(g.art_url, g.art_style)+'</div><h3>'+esc(g.name)+'</h3><span class="price">'+money(g.price_cents)+'</span>'+(top?'<div class="top1">Top hit '+money(top.value_cents)+'</div>':'')+'</button>'; }).join('')+'</div>';
     m.innerHTML = h;
     m.querySelectorAll('.chip').forEach(function(b){ b.onclick = function(){ S.cat = b.dataset.cat===''?null:b.dataset.cat; paint(); }; });
-    m.querySelectorAll('.pack').forEach(function(b){ b.onclick = function(){ S.game = b.dataset.g; S.qty = 1; S.rv = null; S.flt = 'all'; paint(); window.scrollTo(0,0); }; });
+    m.querySelectorAll('.pack').forEach(function(b){ b.onclick = function(){
+      if(b.dataset.go) return; b.dataset.go = '1';
+      var pa = b.querySelector('.pa'), g0 = game(b.dataset.g); Reveal.unlock(); if(g0 && g0.art_style==='slab') Reveal.Snd.slab(); else Reveal.Snd.chest();     // the chest pops open / the slab chimes
+      if(pa) pa.classList.add('pop'); b.classList.add('chosen'); try{ if(navigator.vibrate) navigator.vibrate(12); }catch(e){}
+      setTimeout(function(){ S.game = b.dataset.g; S.qty = 1; S.rv = null; S.flt = 'all'; S.enter = true; paint(); window.scrollTo(0,0); }, 360);
+    }; });
   }
   function paintGame(m, g){
     var o = oddsOf(g), revs = (g.reveals||['reel']).filter(function(k){ return k!=='instant'; }).concat(['instant']), rv = revs.indexOf(S.rv)>=0 ? S.rv : null;   // nothing chosen until the customer picks
@@ -171,12 +176,13 @@
     h += '<div class="sec" style="font-size:12px;color:var(--mute)"><h2>Fair play</h2>Every pull is decided on our server from a locked seed before the animation starts. Seed fingerprint: <span style="word-break:break-all;color:var(--ink)">'+esc(g.seed_hash)+'</span></div><div style="height:70px"></div>';
     h += '<div class="buybar"><div><button class="cta" id="g_buy" '+(o.n>0?'':'disabled')+'>'+(o.n<=0?'Sold out':!rv?'Choose how to open it':can?'Buy now · '+money(total):'Add funds · need '+money(total))+'</button></div></div>';
     m.innerHTML = h;
-    document.getElementById('g_back').onclick = function(){ S.game = null; paint(); };
-    m.querySelectorAll('[data-rv]').forEach(function(b){ b.onclick = function(){ S.rv = b.dataset.rv; paint(); }; });
+    if(S.enter){ S.enter = false; var hp = m.querySelector('#g_art .pa'); if(hp) hp.classList.add('enter'); }     // the card rises into place when the pack page opens
+    document.getElementById('g_back').onclick = function(){ Reveal.Snd.click(); S.game = null; paint(); };
+    m.querySelectorAll('[data-rv]').forEach(function(b){ b.onclick = function(){ Reveal.unlock(); Reveal.Snd.pick(); S.rv = b.dataset.rv; paint(); }; });
     m.querySelectorAll('[data-z]').forEach(function(b){ b.onclick = function(){ openZoom(shown.map(function(c){ return { url:c.photo_url, tier:c.tier, cap:(c.name?c.name+' · ':'')+money(c.value_cents), sub:c.qty>0 ? pct(o.card(c))+' chance' : 'Out right now' }; }), Number(b.dataset.z)); }; });
     var ga = document.getElementById('g_art'); if(ga && g.art_url) ga.onclick = function(){ openZoom([{ url:g.art_url, cap:g.name, sub:money(g.price_cents)+' a pack' }], 0); };
     m.querySelectorAll('[data-flt]').forEach(function(b){ b.onclick = function(){ S.flt = b.dataset.flt; paint(); }; });
-    m.querySelectorAll('[data-q]').forEach(function(b){ b.onclick = function(){ S.qty = Number(b.dataset.q); paint(); }; });
+    m.querySelectorAll('[data-q]').forEach(function(b){ b.onclick = function(){ Reveal.unlock(); Reveal.Snd.click(); S.qty = Number(b.dataset.q); paint(); }; });
     document.getElementById('g_buy').onclick = function(){
       if(!rv){ toast('Choose how you want to open it first'); var hw = document.getElementById('g_how'); hw.scrollIntoView({behavior:'smooth', block:'center'}); hw.classList.remove('nudge'); void hw.offsetWidth; hw.classList.add('nudge'); return; }
       if(!can){ openAddFunds(); return; } buy(g, S.qty, rv); };
@@ -298,6 +304,7 @@
       return '<div class="li tier'+(bulk && !p.redeem?' pickable':'')+(bulk && bulk[p.id]?' picked':'')+'"'+(bulk && !p.redeem?' data-bk="'+p.id+'"':'')+' style="--tc:'+TC[p.tier]+'"><div class="ph">'+cardPhoto(p.photo_url)+'</div><div class="g"><b>'+esc(p.name||'Card')+'</b><small style="display:flex;align-items:center;gap:6px;color:var(--good);font-weight:800;font-size:15px">'+Reveal.gem(p.tier, 16)+money(p.value_cents)+'</small>'+(due(p)!==null ? '<small class="duebad">'+(due(p)>0 ? 'Choose within '+due(p)+' day'+(due(p)===1?'':'s')+' or it is sold back' : 'Being sold back automatically')+'</small>' : '')+'</div><div style="display:flex;flex-direction:column;gap:6px">'+btns+'</div></div>'; }
     function bt(cls, attr, id, label){ return '<button class="btn '+cls+'" style="padding:8px 10px;font-size:13px" data-'+attr+'="'+id+'">'+label+'</button>'; }
     var h = '';
+    if(kept.length && !S.me.email && !S.me.is_test) h += '<button class="wait" id="mc_email" style="width:100%;text-align:left;cursor:pointer"><div><b>Add your email</b><br><small style="color:var(--mute)">We email you before a stored card is sold back, so you never lose one by surprise.</small></div></button>';
     if(dueN) h += '<div class="wait" style="border-color:var(--bad);background:rgba(255,93,108,.08)"><div><b>'+dueN+' card'+(dueN===1?' needs':'s need')+' a decision</b><br><small style="color:var(--mute)">Cards can be stored for 30 days. After that you have 7 days to sell them back or request pickup, or they are sold back automatically for credits.</small></div></div>';
     if(sellable.length>1 || bulk) h += bulk ? '<div class="row" style="margin-bottom:10px"><button class="btn" id="bk_all">'+(Object.keys(bulk).length===sellable.length?'Clear all':'Select all')+'</button><button class="btn" id="bk_off">Cancel</button></div>' : '<button class="btn" id="bk_on" style="width:100%;margin-bottom:10px">Sell several at once</button>';
     if(pend.length) h += '<div class="sec"><h2>Choose: keep or sell back</h2>'+pend.map(function(p){ return row(p, bt('good','s',p.id,'Sell +'+money(p.buyback_cents))+bt('','k',p.id,'Keep')); }).join('')+'</div>';
@@ -308,6 +315,7 @@
     m.innerHTML = h;
     function find(id){ return S.pulls.find(function(x){ return String(x.id)===String(id); }); }
     var e1;
+    if((e1 = document.getElementById('mc_email'))) e1.onclick = openEmail;
     if((e1 = document.getElementById('bk_on'))) e1.onclick = function(){ S.bulk = {}; paint(); };
     if((e1 = document.getElementById('bk_off'))) e1.onclick = function(){ S.bulk = null; paint(); };
     if((e1 = document.getElementById('bk_all'))) e1.onclick = function(){ var all = Object.keys(bulk).length===sellable.length; S.bulk = {}; if(!all) sellable.forEach(function(p){ S.bulk[p.id] = 1; }); paint(); };

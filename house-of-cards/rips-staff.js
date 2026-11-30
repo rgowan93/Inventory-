@@ -40,6 +40,7 @@
     }catch(e){ toast('Upload failed'); return null; }
   }
   function pickFile(camera){ return new Promise(function(res){ var i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; if(camera) i.capture = 'environment'; i.onchange = function(){ res(i.files[0]||null); }; i.click(); }); }
+  async function sendReminders(){ try{ var r = await fetch(BASE+'/functions/v1/rips-reminders', { method:'POST', headers:{ apikey:KEY, Authorization:'Bearer '+KEY, 'Content-Type':'application/json' }, body:'{}' }); return r.ok ? await r.json() : null; }catch(e){ return null; } }
   function modal(html){ closeModal(); var m = document.createElement('div'); m.className = 'modal'; m.innerHTML = '<div>'+html+'</div>'; document.body.appendChild(m); A.busy = true; m.addEventListener('pointerdown', function(e){ if(e.target===m) closeModal(); }); return m; }
   function closeModal(){ var m = document.querySelector('.modal'); if(m){ m.remove(); A.busy = false; } }
   function game(id){ return A.data.games.find(function(g){ return String(g.id)===String(id); }); }
@@ -304,6 +305,7 @@
     h += '<div class="sec"><h2>Open to customers</h2><div class="row"><div class="grow"><b>'+(s.public_open?'OPEN: customers can sign up and play':'CLOSED: staff test mode only')+'</b><br><small class="note">Customer link: '+esc(url)+'</small></div><button class="btn '+(s.public_open?'bad':'good')+'" id="s_open">'+(s.public_open?'Close':'Open')+'</button></div></div>';
     h += '<div class="sec"><h2>Who gets House Rips money</h2><p class="note" style="margin-top:0">Used when credits are sold or cashed out during a live show, so Show Stats splits it the right way. Must add up to 100.</p><div class="three">'+['reggie','manny','hailey'].map(function(p){ return '<label class="fld"><span>'+p.toUpperCase()+' %</span><input inputmode="numeric" data-sp="'+p+'" value="'+(sp[p]||0)+'"></label>'; }).join('')+'</div><button class="btn" id="s_split">Save split</button></div>';
     h += '<div class="sec"><h2>Cash App for add funds</h2><p class="note" style="margin-top:0">Customers are sent to this Cash App to pay. You confirm each payment in the Queue before credits load.</p><div class="row"><b style="font-size:18px">$</b><input id="s_tag" value="'+esc(s.cashtag||'')+'" placeholder="cashtag" style="flex:1;padding:11px;border-radius:11px;background:var(--panel2);border:1px solid var(--line)"><button class="btn" id="s_tagsave">Save</button></div></div>';
+    h += '<div class="sec"><h2>Day-30 reminder emails</h2><div id="s_rem" class="note">Loading…</div></div>';
     h += '<div class="sec"><h2>Card payments (Square)</h2><div id="s_card" class="note">Loading…</div></div>';
     h += '<div class="sec"><h2>Referrals</h2><div id="s_ref" class="note">Loading…</div></div>';
     h += '<div class="sec"><h2>Categories</h2>'+A.data.categories.map(function(c){ return '<div class="li"><div class="grow"><b>'+esc(c.name)+'</b></div><button class="btn sm" data-cat="'+c.id+'" data-on="'+(c.active?1:0)+'">'+(c.active?'Hide':'Show')+'</button></div>'; }).join('')+'<div class="row" style="margin-top:10px"><input id="s_cat" placeholder="New category, e.g. One Piece" style="flex:1;padding:11px;border-radius:11px;background:var(--panel2);border:1px solid var(--line)"><button class="btn" id="s_catadd">Add</button></div></div>';
@@ -321,6 +323,10 @@
       document.getElementById('sc_save').onclick = async function(){ var r = await rpc('rips_staff_card', {p_fee_bp:Math.round(parseFloat(document.getElementById('sc_bp').value)*100), p_fee_fixed:Math.round(parseFloat(document.getElementById('sc_fx').value)*100)}); if(r && r.ok){ toast('Fee saved'); paintCard(r); } else toast((r&&r.error)||'Failed'); };
     }
     rpc('rips_staff_card').then(paintCard);
+    function paintRem(r, note){ var el = document.getElementById('s_rem'); if(!el) return; if(!r || !r.ok){ el.textContent = 'Reminder emails are not installed yet (run the newest database update).'; return; }
+      el.innerHTML = '<p style="margin:0 0 10px">When a stored card reaches 30 days, the customer is emailed that it will be sold back for credits in 7 days unless they sell it or request to redeem it.</p><div class="kpis"><div class="kpi"><b>'+r.sent+'</b><small>Cards reminded so far</small></div><div class="kpi"><b>'+r.waiting+'</b><small>Due, not sent yet</small></div><div class="kpi"><b style="color:'+(r.no_email>0?'var(--gold)':'inherit')+'">'+r.no_email+'</b><small>Customers with cards, no email</small></div></div>'+(note?'<p style="margin:10px 0 0;color:var(--gold)">'+esc(note)+'</p>':'')+'<button class="btn sm" id="s_remgo" style="margin-top:10px">Send due reminders now</button>';
+      document.getElementById('s_remgo').onclick = async function(){ this.disabled = true; var x = await sendReminders(); paintRem(await rpc('rips_staff_reminders'), x && x.ok ? (x.note || ('Sent '+x.sent+(x.failed?' ('+x.failed+' failed)':'')+'.')) : 'The reminder function is not installed yet.'); }; }
+    rpc('rips_staff_reminders').then(function(r){ paintRem(r); });
     rpc('rips_staff_ref_totals').then(function(t){ var el = document.getElementById('s_ref'); if(!el) return; if(!t || !t.ok){ el.textContent = 'Referrals are not switched on yet.'; return; }
       el.innerHTML = '<div class="kpis"><div class="kpi"><b>'+t.referred+'</b><small>Customers referred</small></div><div class="kpi"><b>'+t.bonuses+'</b><small>$5 bonuses paid</small></div><div class="kpi"><b>'+money(t.earned_cents)+'</b><small>Referral bucks earned</small></div><div class="kpi"><b>'+money(t.bank_owed_cents)+'</b><small>Still in referral banks</small></div></div><p class="note" style="margin:10px 0 0">Referrers earn 1% of what their friends add, plus $5.00 once a friend has added $25.00 and opened $25.00 of packs. Referral bucks become credits when the customer moves them.</p>'; });
     document.getElementById('s_open').onclick = async function(){ if(!s.public_open && !confirm('Open House Rips to customers? Anyone with the link will be able to sign up, and live packs can be bought with real credits.')) return; var r = await rpc('rips_staff_settings', {p_open:!s.public_open, p_split:null}); toast(r && r.ok ? 'Saved' : ((r&&r.error)||'Failed')); load(true); };
@@ -330,6 +336,6 @@
   }
 
   if(!A.cred || !A.cred.u || !A.cred.pw) noAccess('Sign in to the staff area in the House of Cards app on this device, then come back.');
-  else { app.innerHTML = '<div class="empty" style="padding-top:80px">Loading…</div>'; load(true); }
+  else { app.innerHTML = '<div class="empty" style="padding-top:80px">Loading…</div>'; load(true); sendReminders(); }   // backup trigger in case the daily job did not run
   window.HRS = { A:A, load:load };
 })();
