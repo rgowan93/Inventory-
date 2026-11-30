@@ -7,6 +7,14 @@
   var TC = { floor:'#8fa0cf', mid:'#2fd0ff', legendary:'#c264ff', grand:'#ffc83d' };
   var TL = { floor:'Floor', mid:'Mid Tier', legendary:'Legendary', grand:'GRAND' };
   var LOGO = '../logo.png';
+  /* Tier gems (our own drawings): grey shard = floor, blue diamond = mid, purple hex-cut = legendary, gold star-cut = grand. */
+  var GEMS = {
+    floor: '<path d="M12 3 21 20H3Z" fill="#8fa0cf"/><path d="M12 3 12 20 3 20Z" fill="#c5cfee"/><path d="M12 3 16.5 20H12Z" fill="#a9b6e0"/><path d="M12 3 21 20H3Z" fill="none" stroke="#e9eeff" stroke-width=".8" stroke-linejoin="round"/>',
+    mid: '<path d="M12 2 21 10 12 22 3 10Z" fill="#2fd0ff"/><path d="M12 2 16 10 12 22 8 10Z" fill="#9aeaff"/><path d="M3 10H21L12 22Z" fill="#12a6dc" opacity=".55"/><path d="M12 2 8 10H16Z" fill="#e6fbff"/><path d="M12 2 21 10 12 22 3 10Z" fill="none" stroke="#e6fbff" stroke-width=".8" stroke-linejoin="round"/>',
+    legendary: '<path d="M12 2 20.5 7V17L12 22 3.5 17V7Z" fill="#c264ff"/><path d="M12 2 20.5 7 12 12 3.5 7Z" fill="#e7c2ff"/><path d="M12 12 20.5 7V17L12 22Z" fill="#8f2fe0"/><path d="M12 7.5 16 10v4.5L12 17 8 14.5V10Z" fill="#f4e3ff" opacity=".85"/><path d="M12 2 20.5 7V17L12 22 3.5 17V7Z" fill="none" stroke="#f4e3ff" stroke-width=".8" stroke-linejoin="round"/>',
+    grand: '<path d="M12 1.5 15.2 5 20 4.6 19.6 9.4 22.5 12 19.6 14.6 20 19.4 15.2 19 12 22.5 8.8 19 4 19.4 4.4 14.6 1.5 12 4.4 9.4 4 4.6 8.8 5Z" fill="#ff9d2e"/><path d="M12 4.5 17 8v8l-5 3.5L7 16V8Z" fill="#ffc83d"/><path d="M12 4.5 17 8 12 12 7 8Z" fill="#fff0b8"/><path d="M12 12 17 8v8l-5 3.5Z" fill="#f08a12"/><path d="M12 8.2 14.4 12 12 15.8 9.6 12Z" fill="#fff8dd"/>'
+  };
+  function gem(tier, size){ return '<svg class="gem" data-tier="'+tier+'" viewBox="0 0 24 24" width="'+(size||16)+'" height="'+(size||16)+'" aria-label="'+tier+' tier" style="filter:drop-shadow(0 0 '+Math.max(2, (size||16)/5)+'px '+({floor:'#8fa0cf', mid:'#2fd0ff', legendary:'#c264ff', grand:'#ffc83d'})[tier]+')">'+(GEMS[tier]||GEMS.floor)+'</svg>'; }
   var running = [], timers = [], skipped = false, aborted = false, userRes = null;
   var reduce = false; try{ reduce = matchMedia('(prefers-reduced-motion: reduce)').matches; }catch(e){}
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -241,7 +249,7 @@
   function showResult(pull, money){
     var r = document.getElementById('result'), L = level(pull), col = TC[pull.tier], st = document.getElementById('stage');
     r.style.setProperty('--tc', col); r.className = 'result on lv'+L;
-    r.innerHTML = (L>=2 ? '<div class="banner">'+(pull.tier==='grand'?'GRAND HIT!':L===3?'HUGE HIT!':'BIG HIT!')+'</div>' : '')+'<div class="tl">'+TL[pull.tier]+'</div><div class="cardwrap">'+(L>=1?'<div class="halo"></div>':'')+'<div class="card"><img src="'+esc(pull.photo_url)+'" alt=""></div></div><div class="nm">'+esc(pull.name||'')+'</div><div class="vl">'+money(pull.value_cents)+'</div><div class="acts"></div>';
+    r.innerHTML = (L>=2 ? '<div class="banner">'+(pull.tier==='grand'?'JACKPOT!':L===3?'HUGE HIT!':'BIG HIT!')+'</div>' : '')+'<div class="tl" data-tier="'+pull.tier+'">'+gem(pull.tier, [30,36,44,56][L])+'</div><div class="cardwrap">'+(L>=1?'<div class="halo"></div>':'')+'<div class="card"><img src="'+esc(pull.photo_url)+'" alt=""></div></div><div class="nm">'+esc(pull.name||'')+'</div><div class="vl">'+money(pull.value_cents)+'</div><div class="acts"></div>';
     document.getElementById('mech').style.visibility = 'hidden';
     skipped = false; aborted = false; fxInit();
     var turns = [1,2,3,5][L], dur = [650,1000,1500,2300][L], card = r.querySelector('.card');
@@ -262,7 +270,7 @@
 
   var MECH = { reel:reel, wheel:wheel, pick:pick, vault:vault };
   window.Reveal = {
-    TC:TC, TL:TL, NAMES:{ reel:'Reel', wheel:'Wheel', pick:'Pick a Card', vault:'Vault' },
+    TC:TC, TL:TL, gem:gem, NAMES:{ reel:'Reel', wheel:'Wheel', pick:'Pick a Card', vault:'Vault' },
     Snd:Snd, preload:preload, charge:charge, reset:reset, skip:skip, abort:abort, showResult:showResult, firework:firework,
     play:function(kind, pull, game, fast){ reset(); var m = document.getElementById('mech'); return (MECH[kind]||reel)(m, pull, game, !!fast); }
   };

@@ -143,7 +143,7 @@
       return '<button class="pack" data-g="'+g.id+'">'+(g.status!=='live'?'<span class="tag">'+esc(g.status.toUpperCase())+'</span>':(o.n<=0?'<span class="tag">SOLD OUT</span>':''))+'<div class="art">'+HRArt.html(g.art_url, g.art_style)+'</div><h3>'+esc(g.name)+'</h3><span class="price">'+money(g.price_cents)+'</span>'+(top?'<div class="top1">Top hit '+money(top.value_cents)+'</div>':'')+'</button>'; }).join('')+'</div>';
     m.innerHTML = h;
     m.querySelectorAll('.chip').forEach(function(b){ b.onclick = function(){ S.cat = b.dataset.cat===''?null:b.dataset.cat; paint(); }; });
-    m.querySelectorAll('.pack').forEach(function(b){ b.onclick = function(){ S.game = b.dataset.g; S.qty = 1; S.rv = null; paint(); window.scrollTo(0,0); }; });
+    m.querySelectorAll('.pack').forEach(function(b){ b.onclick = function(){ S.game = b.dataset.g; S.qty = 1; S.rv = null; S.flt = 'all'; paint(); window.scrollTo(0,0); }; });
   }
   function paintGame(m, g){
     var o = oddsOf(g), revs = g.reveals||['reel'], rv = revs.indexOf(S.rv)>=0 ? S.rv : null;   // nothing chosen until the customer picks
@@ -151,16 +151,22 @@
     var total = g.price_cents*S.qty, can = o.n>0 && S.me.credits_cents>=total;
     var h = '<button class="back" id="g_back">‹ All packs</button><div class="hero"><div class="art">'+HRArt.html(g.art_url, g.art_style)+'</div><div><h1>'+esc(g.name)+'</h1><div class="p">'+money(g.price_cents)+'</div><small>'+Number(g.opened).toLocaleString()+' opened · '+o.n+' cards in the pack</small></div></div>';
     h += '<div class="sec'+(rv?'':' need')+'" id="g_how"><h2>How do you want to open it?</h2><div class="opts">'+revs.map(function(k){ return '<button class="opt '+(k===rv?'on':'')+'" data-rv="'+k+'">'+Reveal.NAMES[k]+'</button>'; }).join('')+'</div></div>';
-    h += '<div class="sec"><h2>Cards in this pack</h2><div class="cards">'+g.cards.map(function(c){ var out = c.qty<=0;
-      return '<div class="cd'+(out?' out':'')+'" style="--tc:'+TC[c.tier]+'"><div class="tn">'+TL[c.tier]+'</div><div class="ph">'+cardPhoto(c.photo_url)+'</div><b>'+money(c.value_cents)+'</b><div class="ch">'+(out ? (c.tier==='grand'?'Restocking':'Out') : pct(o.card(c)))+'</div></div>'; }).join('')+'</div>'+
-      '<div class="since">'+TIERS.filter(function(t){ return g.cards.some(function(c){ return c.tier===t; }); }).map(function(t){ return '<span style="--tc:'+TC[t]+'"><b>'+TL[t]+'</b> · '+Number(g.since[t]||0).toLocaleString()+' packs since last hit</span>'; }).join('')+'</div>'+
-      (o.gq>0 ? '<p style="font-size:12px;color:var(--mute);margin:10px 0 0">Chances are live and change as the pack is played. The Grand chance moves between 0.001% and 0.5%.</p>' : '')+'</div>';
+    var have = TIERS.filter(function(t){ return g.cards.some(function(c){ return c.tier===t; }); }), flt = have.indexOf(S.flt)>=0 ? S.flt : 'all';
+    var shown = g.cards.filter(function(c){ return flt==='all' || c.tier===flt; });
+    h += '<div class="sec"><h2 style="display:flex;justify-content:space-between"><span>Card pool</span><span>'+g.cards.length+' items</span></h2>'+
+      '<div class="gtabs"><button class="gt '+(flt==='all'?'on':'')+'" data-flt="all"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg><b>All</b></button>'+
+      have.map(function(t){ return '<button class="gt '+(flt===t?'on':'')+'" data-flt="'+t+'" style="--tc:'+TC[t]+'">'+Reveal.gem(t, 20)+'<b>'+(t==='grand'&&o.gq<=0 ? '—' : pct(o[t]))+'</b></button>'; }).join('')+'</div>'+
+      '<div class="cards">'+shown.map(function(c){ var out = c.qty<=0;
+      return '<div class="cd'+(out?' out':'')+'" style="--tc:'+TC[c.tier]+'"><div class="ph">'+cardPhoto(c.photo_url)+'<span class="od">'+Reveal.gem(c.tier, 13)+(out ? (c.tier==='grand'?'Restocking':'Out') : pct(o.card(c)))+'</span></div>'+(c.name?'<div class="cn">'+esc(c.name)+'</div>':'')+'<b class="cv">'+money(c.value_cents)+'</b></div>'; }).join('')+'</div>'+
+      '<div class="since">'+have.map(function(t){ return '<span style="--tc:'+TC[t]+'">'+Reveal.gem(t, 13)+' '+Number(g.since[t]||0).toLocaleString()+(Number(g.since[t]||0)===1?' pack':' packs')+' since last hit</span>'; }).join('')+'</div>'+
+      (o.gq>0 ? '<p style="font-size:12px;color:var(--mute);margin:10px 0 0">Chances are live and change as the pack is played. The top gem moves between 0.001% and 0.5%.</p>' : '')+'</div>';
     h += '<div class="sec"><h2>How many?</h2><div class="opts">'+qtys.map(function(q){ return '<button class="opt '+(q===S.qty?'on':'')+'" data-q="'+q+'">'+q+'</button>'; }).join('')+'</div></div>';
     h += '<div class="sec" style="font-size:12px;color:var(--mute)"><h2>Fair play</h2>Every pull is decided on our server from a locked seed before the animation starts. Seed fingerprint: <span style="word-break:break-all;color:var(--ink)">'+esc(g.seed_hash)+'</span></div><div style="height:70px"></div>';
     h += '<div class="buybar"><div><button class="cta" id="g_buy" '+(o.n>0?'':'disabled')+'>'+(o.n<=0?'Sold out':!rv?'Choose how to open it':can?'Buy now · '+money(total):'Add funds · need '+money(total))+'</button></div></div>';
     m.innerHTML = h;
     document.getElementById('g_back').onclick = function(){ S.game = null; paint(); };
     m.querySelectorAll('[data-rv]').forEach(function(b){ b.onclick = function(){ S.rv = b.dataset.rv; paint(); }; });
+    m.querySelectorAll('[data-flt]').forEach(function(b){ b.onclick = function(){ S.flt = b.dataset.flt; paint(); }; });
     m.querySelectorAll('[data-q]').forEach(function(b){ b.onclick = function(){ S.qty = Number(b.dataset.q); paint(); }; });
     document.getElementById('g_buy').onclick = function(){
       if(!rv){ toast('Choose how you want to open it first'); var hw = document.getElementById('g_how'); hw.scrollIntoView({behavior:'smooth', block:'center'}); hw.classList.remove('nudge'); void hw.offsetWidth; hw.classList.add('nudge'); return; }
@@ -219,7 +225,7 @@
       var best = pulls.slice().sort(function(a,b){ return b.value_cents-a.value_cents; })[0], sr = stage.getBoundingClientRect(); Reveal.firework(sr.width/2, sr.height*0.3, 60, [TC[best.tier], '#ffffff'], 8);
       function draw(){
         var open = pulls.filter(function(p){ return p.decision==='pending'; }), sum = open.reduce(function(a,p){ return a+p.buyback_cents; }, 0);
-        r.innerHTML = '<div class="sumg">'+pulls.map(function(p){ return '<div class="sm" style="--tc:'+TC[p.tier]+'"><div class="tn">'+TL[p.tier]+'</div><div class="ph">'+cardPhoto(p.photo_url)+'</div><b>'+money(p.value_cents)+'</b>'+(p.decision==='pending' ? '<div class="two"><button class="s" data-s="'+p.id+'">Sell '+money(p.buyback_cents)+'</button><button data-k="'+p.id+'">Keep</button></div>' : '<div class="done">'+(p.decision==='sold'?'Sold':'Keeping')+'</div>')+'</div>'; }).join('')+'</div>'+
+        r.innerHTML = '<div class="sumg">'+pulls.map(function(p){ return '<div class="sm" style="--tc:'+TC[p.tier]+'"><div class="tn">'+Reveal.gem(p.tier, 15)+'</div><div class="ph">'+cardPhoto(p.photo_url)+'</div><b>'+money(p.value_cents)+'</b>'+(p.decision==='pending' ? '<div class="two"><button class="s" data-s="'+p.id+'">Sell '+money(p.buyback_cents)+'</button><button data-k="'+p.id+'">Keep</button></div>' : '<div class="done">'+(p.decision==='sold'?'Sold':'Keeping')+'</div>')+'</div>'; }).join('')+'</div>'+
           '<div class="acts" style="display:flex;gap:10px;width:100%;max-width:400px;margin-top:10px">'+(open.length ? '<button class="btn good" id="s_all" style="flex:1;padding:15px">Sell all · +'+money(sum)+'</button>' : '<button class="btn gold" id="s_done" style="flex:1;padding:15px">Done</button>')+'</div>';
         r.querySelectorAll('[data-s]').forEach(function(b){ b.onclick = async function(){ b.disabled = true; await decide(pulls.find(function(p){ return String(p.id)===b.dataset.s; }), 'sell'); draw(); }; });
         r.querySelectorAll('[data-k]').forEach(function(b){ b.onclick = async function(){ b.disabled = true; await decide(pulls.find(function(p){ return String(p.id)===b.dataset.k; }), 'keep'); draw(); }; });
@@ -233,7 +239,7 @@
   /* ------------------------------------------------------------ my cards */
   function paintCards(m){
     var pend = S.pulls.filter(function(p){ return p.decision==='pending'; }), kept = S.pulls.filter(function(p){ return p.decision==='kept' && !p.redeem; }), red = S.pulls.filter(function(p){ return p.decision==='kept' && p.redeem; });
-    function row(p, btns){ return '<div class="li tier" style="--tc:'+TC[p.tier]+'"><div class="ph">'+cardPhoto(p.photo_url)+'</div><div class="g"><b>'+esc(p.name||'Card')+'</b><small><span class="pill" style="--tc:'+TC[p.tier]+'">'+TL[p.tier]+'</span> '+money(p.value_cents)+'</small></div><div style="display:flex;flex-direction:column;gap:6px">'+btns+'</div></div>'; }
+    function row(p, btns){ return '<div class="li tier" style="--tc:'+TC[p.tier]+'"><div class="ph">'+cardPhoto(p.photo_url)+'</div><div class="g"><b>'+esc(p.name||'Card')+'</b><small style="display:flex;align-items:center;gap:6px;color:var(--good);font-weight:800;font-size:15px">'+Reveal.gem(p.tier, 16)+money(p.value_cents)+'</small></div><div style="display:flex;flex-direction:column;gap:6px">'+btns+'</div></div>'; }
     function bt(cls, attr, id, label){ return '<button class="btn '+cls+'" style="padding:8px 10px;font-size:13px" data-'+attr+'="'+id+'">'+label+'</button>'; }
     var h = '';
     if(pend.length) h += '<div class="sec"><h2>Choose: keep or sell back</h2>'+pend.map(function(p){ return row(p, bt('good','s',p.id,'Sell +'+money(p.buyback_cents))+bt('','k',p.id,'Keep')); }).join('')+'</div>';

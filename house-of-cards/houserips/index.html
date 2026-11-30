@@ -245,16 +245,29 @@ svg.wheel{display:block;width:100%;height:100%;border:0;border-radius:50%;box-sh
 .wheelwrap .pin{transform-origin:50% 0}
 .reel .t{will-change:transform}
 .reel{height:456px}.reel .strip{top:132px}.marker{top:116px;bottom:auto;height:224px}
+.gem{flex:none;vertical-align:middle}
+.gtabs{display:flex;gap:7px;margin-bottom:12px}
+.gt{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:5px;padding:10px 2px 8px;border-radius:12px;background:var(--panel2);border:2px solid transparent;color:var(--mute)}
+.gt b{font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.gt.on{border-color:var(--tc,var(--gold));color:var(--ink);background:color-mix(in srgb,var(--tc,var(--gold)) 16%,#1b2033)}
+.cd{padding:6px 6px 9px;text-align:left}
+.cd .ph{position:relative;margin-bottom:7px}
+.cd .od{position:absolute;left:4px;bottom:4px;display:flex;align-items:center;gap:4px;padding:3px 6px 3px 4px;border-radius:7px;background:rgba(8,9,14,.82);color:var(--tc);font-size:10.5px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1}
+.cd .cn{font-size:11px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:2px}
+.cd b.cv{display:block;font-size:16px;font-weight:900;color:var(--good);font-variant-numeric:tabular-nums;text-shadow:0 0 12px rgba(53,214,138,.35)}
+.since span{display:inline-flex;align-items:center;gap:5px}
+.sm .tn{background:none;padding:0 0 3px;display:grid;place-items:center}
+.result .tl{padding:8px 18px;display:grid;place-items:center;letter-spacing:0}
 </style>
 </head>
 <body>
 <div id="app"></div>
 <div id="stage"><canvas id="fx"></canvas><div class="hud"><span id="st_count"></span><button id="st_skip" hidden>Reveal all</button></div><div class="mech" id="mech"></div><div class="result" id="result"></div></div>
 <div id="toast"></div>
-<script src="../config.js?v=20261201c"></script>
-<script src="../rips-math.js?v=20261201c"></script>
-<script src="art.js?v=20261201c"></script>
-<script src="reveal.js?v=20261201c"></script>
-<script src="rips.js?v=20261201c"></script>
+<script src="../config.js?v=20261201d"></script>
+<script src="../rips-math.js?v=20261201d"></script>
+<script src="art.js?v=20261201d"></script>
+<script src="reveal.js?v=20261201d"></script>
+<script src="rips.js?v=20261201d"></script>
 </body>
 </html>
