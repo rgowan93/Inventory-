@@ -8,6 +8,8 @@
   var TC = Reveal.TC, TL = Reveal.TL, TIERS = ['grand','legendary','mid','floor'];
   var S = { token:null, me:null, cats:[], games:[], pulls:[], requests:[], tab:'packs', cat:null, game:null, qty:1, sig:'', busy:false, hist:null };
   try{ S.token = localStorage.getItem(TKEY); }catch(e){}
+  /* referral link: houserips/?ref=CODE — remembered until they sign up */
+  try{ var rc = (qs.get('ref')||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,12); if(rc) localStorage.setItem('hr_ref', rc); }catch(e){}
   var app = document.getElementById('app');
 
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -71,6 +73,7 @@
       (mode==='up' ? '<label class="fld"><span>YOUR NAME</span><input id="a_name" autocomplete="name" maxlength="40"></label>' : '')+
       '<label class="fld"><span>PHONE NUMBER</span><input id="a_phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="(850) 555-0123"></label>'+
       '<label class="fld"><span>'+(mode==='up'?'CHOOSE A PIN (4 TO 8 DIGITS)':'PIN')+'</span><input id="a_pin" type="password" inputmode="numeric" autocomplete="'+(mode==='up'?'new-password':'current-password')+'" maxlength="8"></label>'+
+      (mode==='up' ? '<label class="fld"><span>REFERRAL CODE (OPTIONAL)</span><input id="a_ref" autocapitalize="characters" autocomplete="off" maxlength="12" value="'+esc(pref('hr_ref')||'')+'" placeholder="From a friend"></label>' : '')+
       '<div class="err" id="a_err">'+esc(err||'')+'</div><button class="cta" id="a_go">'+(mode==='up'?'Create account':'Sign in')+'</button>'+
       (mode==='in' ? '<p style="margin-top:16px;font-size:13px">Forgot your PIN? Ask staff at the House of Cards table to reset it.</p>' : '')+'</div>';
     app.querySelectorAll('.seg button').forEach(function(b){ b.onclick = function(){ paintAuth(b.dataset.m); }; });
@@ -78,8 +81,10 @@
     go.onclick = async function(){
       if(go.disabled) return; go.disabled = true;
       var phone = document.getElementById('a_phone').value, pin = document.getElementById('a_pin').value, nm = mode==='up' ? document.getElementById('a_name').value : '';
-      var r = mode==='up' ? await rpc('rips_signup', {p_phone:phone, p_name:nm, p_pin:pin}) : await rpc('rips_login', {p_phone:phone, p_pin:pin});
-      if(r && r.ok){ setToken(r.token); S.me = r.me; await refresh(true); }
+      var args = {p_phone:phone, p_name:nm, p_pin:pin}, rf = mode==='up' ? (document.getElementById('a_ref').value||'').trim() : '';
+      if(rf) args.p_ref = rf;
+      var r = mode==='up' ? await rpc('rips_signup', args) : await rpc('rips_login', {p_phone:phone, p_pin:pin});
+      if(r && r.ok){ if(mode==='up'){ try{ localStorage.removeItem('hr_ref'); }catch(e){} } setToken(r.token); S.me = r.me; await refresh(true); }
       else { go.disabled = false; document.getElementById('a_err').textContent = (r && r.error) || 'Something went wrong.'; }
     };
     document.getElementById('a_pin').addEventListener('keydown', function(e){ if(e.key==='Enter') go.click(); });
@@ -108,6 +113,7 @@
   /* ------------------------------------------------------------ shell */
   var IC = { packs:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg>',
     cards:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="4" y="3" width="12" height="17" rx="2"/><path d="M8 21h10a2 2 0 002-2V7"/></svg>',
+    refer:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="9" width="18" height="12" rx="2"/><path d="M3 13h18M12 9v12M12 9c-2-5-7-3-5 0M12 9c2-5 7-3 5 0"/></svg>',
     account:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>' };
   function paintBal(){ var b = document.getElementById('balv'); if(b && S.me) b.textContent = money(S.me.credits_cents); }
   function paint(){
@@ -116,14 +122,14 @@
     var h = '';
     if(TEST) h += '<div class="testbar"><div>TEST MODE · NOT REAL MONEY <button id="t_add">+ Test money</button><button id="t_reset">Reset</button></div></div>';
     h += '<div class="top"><div class="brand"><i>HR</i>HOUSE RIPS</div><div class="bal"><b id="balv">'+money(S.me.credits_cents)+'</b><button id="addf" aria-label="Add funds">+</button></div></div><main id="main"></main>';
-    h += '<nav class="nav"><div>'+['packs','cards','account'].map(function(t){ return '<button data-tab="'+t+'" class="'+(S.tab===t?'on':'')+'">'+IC[t]+(t==='packs'?'Packs':t==='cards'?'My Cards':'Account')+(t==='cards'&&open?'<span class="dot">'+open+'</span>':'')+'</button>'; }).join('')+'</div></nav>';
+    h += '<nav class="nav"><div>'+['packs','cards','refer','account'].map(function(t){ return '<button data-tab="'+t+'" class="'+(S.tab===t?'on':'')+'">'+IC[t]+(t==='packs'?'Packs':t==='cards'?'My Cards':t==='refer'?'Refer':'Account')+(t==='cards'&&open?'<span class="dot">'+open+'</span>':'')+'</button>'; }).join('')+'</div></nav>';
     var y = window.scrollY; app.innerHTML = h;
-    app.querySelectorAll('.nav button').forEach(function(b){ b.onclick = function(){ S.tab = b.dataset.tab; S.game = null; S.hist = null; paint(); window.scrollTo(0,0); if(S.tab==='account') loadHist(); }; });
+    app.querySelectorAll('.nav button').forEach(function(b){ b.onclick = function(){ S.tab = b.dataset.tab; S.game = null; S.hist = null; paint(); window.scrollTo(0,0); if(S.tab==='account') loadHist(); if(S.tab==='refer') loadRef(); }; });
     document.getElementById('addf').onclick = openAddFunds;
     if(TEST){ document.getElementById('t_add').onclick = testAdd; document.getElementById('t_reset').onclick = testReset; }
     var m = document.getElementById('main');
     if(S.tab==='packs'){ if(S.game && game(S.game)) paintGame(m, game(S.game)); else { S.game = null; paintPacks(m); } }
-    else if(S.tab==='cards') paintCards(m); else paintAccount(m);
+    else if(S.tab==='cards') paintCards(m); else if(S.tab==='refer') paintRefer(m); else paintAccount(m);
     window.scrollTo(0, y);
   }
 
@@ -241,7 +247,7 @@
 
   /* ------------------------------------------------------------ account */
   async function loadHist(){ var r = await rpc('rips_history', {p_token:S.token}); if(r && r.ok){ S.hist = r; if(S.tab==='account' && !S.busy) paint(); } }
-  var KIND = { load:'Added funds', buy:'Packs', buyback:'Sold back', cashout:'Cash out', fee:'Cash out fee', test:'Test money' };
+  var KIND = { referral:'Referral bucks', load:'Added funds', buy:'Packs', buyback:'Sold back', cashout:'Cash out', fee:'Cash out fee', test:'Test money' };
   function paintAccount(m){
     var pr = pendingReq();
     var h = '<div class="sec"><h2>Your account</h2><div style="font-size:20px;font-weight:800">'+esc(S.me.name)+'</div><div style="color:var(--mute)">'+(S.me.is_test?'Staff test account':esc(String(S.me.phone).replace(/^(\d{3})(\d{3})(\d{4})$/, '($1) $2-$3')))+'</div><div style="font-size:34px;font-weight:900;color:var(--good);margin:10px 0 2px;font-variant-numeric:tabular-nums">'+money(S.me.credits_cents)+'</div><div style="color:var(--mute);font-size:13px;margin-bottom:12px">Credits never expire.</div>'+
@@ -257,6 +263,25 @@
     if((e = document.getElementById('ac_bye'))) e.onclick = async function(){ await rpc('rips_logout', {p_token:S.token}); setToken(null); S.me = null; clearTimeout(polling); paintAuth('in'); };
     if((e = document.getElementById('ac_pin'))) e.onclick = openPin;
     if((e = document.getElementById('ac_feat'))) e.onclick = openFeature;
+  }
+
+  /* ------------------------------------------------------------ referrals */
+  async function loadRef(){ var r = await rpc('rips_ref_info', {p_token:S.token}); if(r && r.ok){ S.ref = r; if(S.tab==='refer' && !S.busy) paint(); } else if(S.tab==='refer'){ S.ref = {error:(r&&r.error)||'Could not load.'}; paint(); } }
+  function paintRefer(m){
+    var r = S.ref;
+    if(!r){ m.innerHTML = '<div class="empty"><div class="spin" style="margin:40px auto 14px"></div>Loading…</div>'; return; }
+    if(r.error){ m.innerHTML = '<div class="empty">Referrals are not available yet.</div>'; return; }
+    var link = location.origin + location.pathname.replace(/[^/]*$/, '') + '?ref=' + r.code, can = r.bank_cents >= r.min_transfer_cents;
+    var h = '<div class="sec" style="text-align:center"><h2>Referral bucks</h2><div style="font-size:40px;font-weight:900;color:var(--gold);font-variant-numeric:tabular-nums">'+money(r.bank_cents)+'</div><div style="color:var(--mute);font-size:13px;margin:2px 0 12px">Earned so far: '+money(r.earned_cents)+'</div>'+
+      '<button class="cta" id="rf_move" '+(can?'':'disabled')+'>'+(can?'Move '+money(r.bank_cents)+' to my credits':'Reach '+money(r.min_transfer_cents)+' to move it to credits')+'</button></div>';
+    h += '<div class="sec"><h2>Your link</h2><div style="background:#0b0d14;border:1px dashed var(--gold);border-radius:12px;padding:12px;word-break:break-all;font-size:13px;margin-bottom:10px">'+esc(link)+'</div><div class="row"><button class="btn gold" id="rf_copy">Copy link</button>'+(navigator.share?'<button class="btn" id="rf_share">Share</button>':'')+'</div>'+
+      '<div style="text-align:center;margin-top:14px;color:var(--mute);font-size:12px;letter-spacing:1px">OR GIVE THEM YOUR CODE</div><div style="text-align:center;font-size:30px;font-weight:900;letter-spacing:6px">'+esc(r.code)+'</div></div>';
+    h += '<div class="sec"><h2>How it works</h2><div class="li"><div class="g"><b>1% of everything they add</b><small style="white-space:normal">Every time someone you referred adds credits, 1% goes into your referral bucks.</small></div></div><div class="li"><div class="g"><b>$5.00 bonus per friend</b><small style="white-space:normal">Paid once, when they have added $25.00 and opened $25.00 of packs.</small></div></div><div class="li"><div class="g"><b>Move it to credits at $2.00</b><small style="white-space:normal">Referral bucks build up here until you move them.</small></div></div></div>';
+    h += '<div class="sec"><h2>People you referred ('+r.referred.length+')</h2>'+(r.referred.length ? r.referred.map(function(x){ return '<div class="li"><div class="g"><b>'+esc(x.name)+'</b><small>Joined '+new Date(x.joined).toLocaleDateString()+' · '+(x.bonus_paid?'$5.00 bonus earned':'Bonus not earned yet')+'</small></div><div class="amt pos">+'+money(x.earned_cents)+'</div></div>'; }).join('') : '<div class="empty" style="padding:20px">Nobody yet. Send your link to get started.</div>')+'</div>';
+    m.innerHTML = h;
+    document.getElementById('rf_copy').onclick = async function(){ try{ await navigator.clipboard.writeText(link); toast('Link copied'); }catch(e){ try{ var t = document.createElement('textarea'); t.value = link; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); toast('Link copied'); }catch(e2){ toast('Press and hold the link to copy it'); } } };
+    var sh = document.getElementById('rf_share'); if(sh) sh.onclick = function(){ navigator.share({ title:'House Rips', text:'Rip packs with me on House Rips. Use my code '+r.code+'.', url:link }).catch(function(){}); };
+    document.getElementById('rf_move').onclick = async function(){ if(!can) return; this.disabled = true; var t = await rpc('rips_ref_transfer', {p_token:S.token}); if(t && t.ok){ toast(money(t.moved_cents)+' moved to your credits'); S.me.credits_cents = t.credits_cents; paintBal(); } else toast((t&&t.error)||'Try again.'); S.ref = null; loadRef(); refresh(true); };
   }
 
   /* ------------------------------------------------------------ sheets */
