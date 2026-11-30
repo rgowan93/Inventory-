@@ -151,15 +151,15 @@
     var o = oddsOf(g), revs = g.reveals||['reel'], rv = revs.indexOf(S.rv)>=0 ? S.rv : null;   // nothing chosen until the customer picks
     var maxQ = Math.min(10, o.n), qtys = [1,3,5,10].filter(function(q){ return q<=Math.max(1,maxQ); }); if(S.qty>maxQ) S.qty = Math.max(1, qtys[qtys.length-1]||1);
     var total = g.price_cents*S.qty, can = o.n>0 && S.me.credits_cents>=total;
-    var h = '<button class="back" id="g_back">‹ All packs</button><div class="hero"><div class="art">'+HRArt.html(g.art_url, g.art_style)+'</div><div><h1>'+esc(g.name)+'</h1><div class="p">'+money(g.price_cents)+'</div><small>'+Number(g.opened).toLocaleString()+' opened · '+o.n+' cards in the pack</small></div></div>';
+    var h = '<button class="back" id="g_back">‹ All packs</button><div class="hero"><div class="art" id="g_art" role="button" aria-label="Zoom in">'+HRArt.html(g.art_url, g.art_style)+'</div><div><h1>'+esc(g.name)+'</h1><div class="p">'+money(g.price_cents)+'</div><small>'+Number(g.opened).toLocaleString()+' opened · '+o.n+' cards in the pack</small></div></div>';
     h += '<div class="sec'+(rv?'':' need')+'" id="g_how"><h2>How do you want to open it?</h2><div class="opts">'+revs.map(function(k){ return '<button class="opt '+(k===rv?'on':'')+'" data-rv="'+k+'">'+Reveal.NAMES[k]+'</button>'; }).join('')+'</div></div>';
     var have = TIERS.filter(function(t){ return g.cards.some(function(c){ return c.tier===t; }); }), flt = have.indexOf(S.flt)>=0 ? S.flt : 'all';
     var shown = g.cards.filter(function(c){ return flt==='all' || c.tier===flt; });
     h += '<div class="sec"><h2 style="display:flex;justify-content:space-between"><span>Card pool</span><span>'+g.cards.length+' items</span></h2>'+
       '<div class="gtabs"><button class="gt '+(flt==='all'?'on':'')+'" data-flt="all"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg><b>All</b></button>'+
       have.map(function(t){ return '<button class="gt '+(flt===t?'on':'')+'" data-flt="'+t+'" style="--tc:'+TC[t]+'">'+Reveal.gem(t, 20)+'<b>'+(t==='grand'&&o.gq<=0 ? '—' : pct(o[t]))+'</b></button>'; }).join('')+'</div>'+
-      '<div class="cards">'+shown.map(function(c){ var out = c.qty<=0;
-      return '<div class="cd'+(out?' out':'')+'" style="--tc:'+TC[c.tier]+'"><div class="ph">'+cardPhoto(c.photo_url)+'<span class="od">'+Reveal.gem(c.tier, 13)+(out ? (c.tier==='grand'?'Restocking':'Out') : pct(o.card(c)))+'</span></div>'+(c.name?'<div class="cn">'+esc(c.name)+'</div>':'')+'<b class="cv">'+money(c.value_cents)+'</b></div>'; }).join('')+'</div>'+
+      '<div class="cards">'+shown.map(function(c, ci){ var out = c.qty<=0;
+      return '<div class="cd'+(out?' out':'')+'" style="--tc:'+TC[c.tier]+'"><div class="ph" data-z="'+ci+'" role="button" aria-label="Zoom in">'+cardPhoto(c.photo_url)+'<span class="zm">'+ZOOM+'</span><span class="od">'+Reveal.gem(c.tier, 13)+(out ? (c.tier==='grand'?'Restocking':'Out') : pct(o.card(c)))+'</span></div>'+(c.name?'<div class="cn">'+esc(c.name)+'</div>':'')+'<b class="cv">'+money(c.value_cents)+'</b></div>'; }).join('')+'</div>'+
       '<div class="since">'+have.map(function(t){ return '<span style="--tc:'+TC[t]+'">'+Reveal.gem(t, 13)+' '+Number(g.since[t]||0).toLocaleString()+(Number(g.since[t]||0)===1?' pack':' packs')+' since last hit</span>'; }).join('')+'</div>'+
       (o.gq>0 ? '<p style="font-size:12px;color:var(--mute);margin:10px 0 0">Chances are live and change as the pack is played. The top gem moves between 0.001% and 0.5%.</p>' : '')+'</div>';
     h += '<div class="sec"><h2>How many?</h2><div class="opts">'+qtys.map(function(q){ return '<button class="opt '+(q===S.qty?'on':'')+'" data-q="'+q+'">'+q+'</button>'; }).join('')+'</div></div>';
@@ -168,11 +168,49 @@
     m.innerHTML = h;
     document.getElementById('g_back').onclick = function(){ S.game = null; paint(); };
     m.querySelectorAll('[data-rv]').forEach(function(b){ b.onclick = function(){ S.rv = b.dataset.rv; paint(); }; });
+    m.querySelectorAll('[data-z]').forEach(function(b){ b.onclick = function(){ openZoom(shown.map(function(c){ return { url:c.photo_url, tier:c.tier, cap:(c.name?c.name+' · ':'')+money(c.value_cents), sub:c.qty>0 ? pct(o.card(c))+' chance' : 'Out right now' }; }), Number(b.dataset.z)); }; });
+    var ga = document.getElementById('g_art'); if(ga && g.art_url) ga.onclick = function(){ openZoom([{ url:g.art_url, cap:g.name, sub:money(g.price_cents)+' a pack' }], 0); };
     m.querySelectorAll('[data-flt]').forEach(function(b){ b.onclick = function(){ S.flt = b.dataset.flt; paint(); }; });
     m.querySelectorAll('[data-q]').forEach(function(b){ b.onclick = function(){ S.qty = Number(b.dataset.q); paint(); }; });
     document.getElementById('g_buy').onclick = function(){
       if(!rv){ toast('Choose how you want to open it first'); var hw = document.getElementById('g_how'); hw.scrollIntoView({behavior:'smooth', block:'center'}); hw.classList.remove('nudge'); void hw.offsetWidth; hw.classList.add('nudge'); return; }
       if(!can){ openAddFunds(); return; } buy(g, S.qty, rv); };
+  }
+
+  /* ------------------------------------------------------------ zoom viewer
+     Tap a card to see it full screen. Pinch or double-tap to zoom, drag to move,
+     swipe sideways (or the arrows) for the next card. */
+  var ZOOM = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.500 15.500 21 21M10.500 7.500v6M7.500 10.500h6"/></svg>';
+  function openZoom(items, at){
+    var old = document.querySelector('.zoom'); if(old) old.remove();
+    var z = document.createElement('div'); z.className = 'zoom';
+    z.innerHTML = '<button class="zx" aria-label="Close">✕</button>'+(items.length>1?'<button class="zp" aria-label="Previous">‹</button><button class="zn" aria-label="Next">›</button>':'')+'<div class="zi"><img alt="" draggable="false"></div><div class="zc"></div>';
+    document.body.appendChild(z);
+    var img = z.querySelector('img'), box = z.querySelector('.zi'), cap = z.querySelector('.zc'), sc = 1, tx = 0, ty = 0, pts = {}, startD = 0, startS = 1, lastTap = 0, sx = 0, sy = 0, moved = false;
+    function apply(anim){ img.style.transition = anim ? 'transform .2s ease-out' : 'none'; img.style.transform = 'translate3d('+tx+'px,'+ty+'px,0) scale('+sc+')'; }
+    function clamp(){ var r = box.getBoundingClientRect(), mx = Math.max(0, (r.width*sc-r.width)/2), my = Math.max(0, (r.height*sc-r.height)/2); tx = Math.min(mx, Math.max(-mx, tx)); ty = Math.min(my, Math.max(-my, ty)); }
+    function show(i){ at = (i+items.length)%items.length; var it = items[at]; sc = 1; tx = ty = 0; apply(false); img.src = it.url;
+      cap.innerHTML = (it.tier?Reveal.gem(it.tier, 18)+' ':'')+'<b>'+esc(it.cap||'')+'</b>'+(it.sub?'<small>'+esc(it.sub)+'</small>':'')+(items.length>1?'<small>'+(at+1)+' of '+items.length+' · pinch or double-tap to zoom</small>':'<small>Pinch or double-tap to zoom</small>'); }
+    function close(){ z.remove(); document.removeEventListener('keydown', key); }
+    function key(e){ if(e.key==='Escape') close(); else if(e.key==='ArrowRight') show(at+1); else if(e.key==='ArrowLeft') show(at-1); }
+    document.addEventListener('keydown', key);
+    z.querySelector('.zx').onclick = close;
+    if(items.length>1){ z.querySelector('.zp').onclick = function(){ show(at-1); }; z.querySelector('.zn').onclick = function(){ show(at+1); }; }
+    box.addEventListener('pointerdown', function(e){ box.setPointerCapture(e.pointerId); pts[e.pointerId] = {x:e.clientX, y:e.clientY}; var ids = Object.keys(pts); moved = false; sx = e.clientX; sy = e.clientY;
+      if(ids.length===2){ var a = pts[ids[0]], b = pts[ids[1]]; startD = Math.hypot(a.x-b.x, a.y-b.y); startS = sc; } });
+    box.addEventListener('pointermove', function(e){ var p = pts[e.pointerId]; if(!p) return; var dx = e.clientX-p.x, dy = e.clientY-p.y; p.x = e.clientX; p.y = e.clientY; var ids = Object.keys(pts);
+      if(Math.abs(e.clientX-sx)>8 || Math.abs(e.clientY-sy)>8) moved = true;
+      if(ids.length===2){ var a = pts[ids[0]], b = pts[ids[1]], d = Math.hypot(a.x-b.x, a.y-b.y); if(startD>0){ sc = Math.min(5, Math.max(1, startS*d/startD)); clamp(); apply(false); } }
+      else if(sc>1){ tx += dx; ty += dy; clamp(); apply(false); }
+      else { tx = e.clientX-sx; apply(false); } });
+    function up(e){ if(!pts[e.pointerId]) return; delete pts[e.pointerId]; if(Object.keys(pts).length) return;
+      if(sc<=1.02){ var dx = e.clientX-sx; sc = 1; ty = 0; if(items.length>1 && Math.abs(dx)>70){ show(at+(dx<0?1:-1)); return; } tx = 0; apply(true);
+        if(!moved){ var now = Date.now(); if(now-lastTap<320){ sc = 2.6; var r = box.getBoundingClientRect(); tx = (r.left+r.width/2-e.clientX)*1.6; ty = (r.top+r.height/2-e.clientY)*1.6; clamp(); apply(true); lastTap = 0; } else lastTap = now; } }
+      else if(!moved){ var n2 = Date.now(); if(n2-lastTap<320){ sc = 1; tx = ty = 0; apply(true); lastTap = 0; } else lastTap = n2; } }
+    box.addEventListener('pointerup', up); box.addEventListener('pointercancel', up);
+    box.addEventListener('wheel', function(e){ e.preventDefault(); sc = Math.min(5, Math.max(1, sc*(e.deltaY<0?1.15:0.87))); if(sc===1){ tx = ty = 0; } clamp(); apply(false); }, {passive:false});
+    z.addEventListener('pointerdown', function(e){ if(e.target===z) close(); });
+    show(at);
   }
 
   /* ------------------------------------------------------------ buy + reveal */

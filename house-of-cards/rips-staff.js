@@ -245,7 +245,7 @@
     function calc(){ var v = cents(q('#c_val').value), bb = Math.min(100, Math.max(0, parseInt(q('#c_bb').value,10)||0)); q('#c_calc').textContent = v>0 ? ((st.tier==='auto' ? 'Auto tier: '+TL[autoTier(v)]+'. ' : '')+'Customer can sell it back for '+money(Math.floor(v*bb/100))+' in credits.') : (st.tier==='auto' ? 'Auto picks the tier from the value. "Auto-plan this pack" can re-sort everything later.' : ''); }
     q('#c_val').oninput = calc; q('#c_bb').oninput = calc; calc();
     m.querySelectorAll('[data-t]').forEach(function(x){ x.onclick = function(){ st.tier = x.dataset.t; m.querySelectorAll('[data-t]').forEach(function(y){ y.classList.toggle('on', y===x); }); calc(); }; });
-    async function photo(cam){ var f = await pickFile(cam); if(!f) return; try{ q('#c_ph').innerHTML = '<img src="'+URL.createObjectURL(f)+'" alt="">'; }catch(e){} q('#c_save').disabled = true; var u = await upload(f, 900); q('#c_save').disabled = false; if(u) st.photo = u; }
+    async function photo(cam){ var f = await pickFile(cam); if(!f) return; try{ q('#c_ph').innerHTML = '<img src="'+URL.createObjectURL(f)+'" alt="">'; }catch(e){} q('#c_save').disabled = true; var u = await upload(f, 1400); q('#c_save').disabled = false; if(u) st.photo = u; }
     q('#c_cam').onclick = function(){ photo(true); }; q('#c_gal').onclick = function(){ photo(false); };
     q('#c_save').onclick = async function(){
       var bb = parseInt(q('#c_bb').value,10), body = { game_id:g.id, name:q('#c_name').value, photo_url:st.photo, value_cents:cents(q('#c_val').value), tier:st.tier==='auto' ? autoTier(cents(q('#c_val').value)) : st.tier, buyback_pct:isFinite(bb)?bb:80, qty:parseInt(q('#c_qty').value,10)||0 };
