@@ -8,7 +8,7 @@
   var TC = { floor:'#7f8db3', mid:'#3fc7ff', legendary:'#b46bff', grand:'#ffc83d' }, TL = { floor:'Floor', mid:'Mid Tier', legendary:'Legendary', grand:'Grand (grail)' };
   var TIERS = ['grand','legendary','mid','floor'], METHODS = [['cash','Cash'],['cashapp','Cash App'],['venmo','Venmo'],['paypal','PayPal'],['zelle','Zelle'],['square','Square']];
   var REVEALS = [['reel','Reel'],['wheel','Wheel'],['pick','Pick a Card'],['vault','Vault']];
-  var A = { cred:null, tab:'queue', data:null, game:null, sig:'', busy:false, custs:null, custQ:'', seen:{} };
+  var A = { cred:null, tab:'queue', data:null, game:null, sig:'', busy:false, custs:null, custQ:'', seen:{}, seenF:{} };
   try{ A.cred = JSON.parse(localStorage.getItem('hoc_savedstaff')||'null'); }catch(e){}
 
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -52,6 +52,8 @@
     if(!r || !r.ok){ if(!A.data) app.innerHTML = '<div class="empty" style="padding-top:80px">'+esc((r&&r.error)||'Could not load.')+'<br><br><button class="btn" onclick="location.reload()">Try again</button></div>'; schedule(); return; }
     var fresh = r.requests.filter(function(q){ return !A.seen[q.id]; }); r.requests.forEach(function(q){ A.seen[q.id] = 1; });
     if(A.data && fresh.length) alertNew(fresh[0]);
+    var ff = (r.features||[]).filter(function(f){ return !A.seenF[f.id]; }); (r.features||[]).forEach(function(f){ A.seenF[f.id] = 1; });
+    if(A.data && ff.length) toast('New feature request from '+ff[0].customer);
     A.data = r;
     var sig = JSON.stringify(r), typing = document.activeElement && /INPUT|SELECT/.test(document.activeElement.tagName) && app.contains(document.activeElement);
     if(force || (sig!==A.sig && !A.busy && !typing && !A.sliding)){ A.sig = sig; paint(); }
@@ -67,7 +69,7 @@
 
   /* ---------------------------------------------------------------- shell */
   function paint(){
-    var d = A.data, nq = d.requests.length + d.handover.length, y = window.scrollY;
+    var d = A.data, nq = d.requests.length + d.handover.length + (d.features||[]).length, y = window.scrollY;
     var h = '<div class="top"><h1><i>HR</i>House Rips · Staff <a href="./">‹ App</a></h1><div class="tabs">'+[['queue','Queue'],['packs','Packs'],['customers','Customers'],['settings','Settings']].map(function(t){ return '<button data-t="'+t[0]+'" class="'+(A.tab===t[0]?'on':'')+'">'+t[1]+(t[0]==='queue'&&nq?'<span class="dot">'+nq+'</span>':'')+'</button>'; }).join('')+'</div></div><div id="body"></div>';
     app.innerHTML = h;
     app.querySelectorAll('.tabs button').forEach(function(b){ b.onclick = function(){ A.tab = b.dataset.t; A.game = null; paint(); window.scrollTo(0,0); if(A.tab==='customers') loadCusts(); }; });
@@ -84,8 +86,10 @@
       return '<div class="req '+(out?'out':'')+'" data-req="'+q.id+'"><div class="row"><div class="grow"><b>'+esc(q.customer)+'</b> '+(q.is_test?'<span class="pill test">TEST</span>':'')+'<br><small class="note">'+(q.is_test?'Staff test account':phone(q.phone))+' · has '+money(q.credits_cents)+'</small></div><div style="text-align:right"><small class="note">'+(out?'CASH OUT':'ADD FUNDS')+'</small><div class="big">'+money(q.amount_cents)+'</div></div></div>'+
         (out ? '<div style="margin-top:8px;font-weight:800">Pay the customer '+money(q.amount_cents - q.fee_cents)+' <span class="note">(fee '+money(q.fee_cents)+')</span></div>' : '<div style="margin-top:8px" class="note">Collect '+money(q.amount_cents)+' from the customer first.</div>')+
         '<div class="note" style="margin-top:8px">'+(out?'How are you paying them?':'How did they pay?')+'</div><div class="chips">'+METHODS.map(function(m){ return '<button class="chip" data-m="'+m[0]+'">'+m[1]+'</button>'; }).join('')+'</div><div class="row"><button class="btn good grow" data-acc disabled>Accept</button><button class="btn bad" data-deny>Deny</button></div></div>'; }).join('') : '<div class="empty">Nothing waiting. New requests pop up here on every staff device.</div>')+'</div>';
-    h += '<div class="sec"><h2>Cards to hand over '+(d.handover.length?'<span class="dot">'+d.handover.length+'</span>':'')+'</h2>'+(d.handover.length ? d.handover.map(function(p){ return '<div class="li"><div class="ph">'+img(p.photo_url)+'</div><div class="grow"><b>'+esc(p.customer)+'</b> '+(p.is_test?'<span class="pill test">TEST</span>':'')+'<br><small>'+esc(p.name||'Card')+' · '+money(p.value_cents)+' · '+esc(p.game)+'</small></div><button class="btn good sm" data-del="'+p.id+'">Handed over</button></div>'; }).join('') : '<div class="empty">No cards waiting.</div>')+'</div>';
-    h += '<div class="sec"><h2>Real money so far</h2><div class="kpis"><div class="kpi"><b>'+money(t.loaded_cents)+'</b><small>Credits sold</small></div><div class="kpi"><b>'+money(t.cashed_out_cents)+'</b><small>Paid out</small></div><div class="kpi"><b>'+money(t.fees_cents)+'</b><small>Cash-out fees</small></div><div class="kpi"><b>'+money(t.credits_owed_cents)+'</b><small>Credits customers hold</small></div><div class="kpi"><b>'+t.customers+'</b><small>Customers</small></div><div class="kpi"><b>'+money(Number(t.loaded_cents)-Number(t.cashed_out_cents)-Number(t.credits_owed_cents))+'</b><small>Kept by the house</small></div></div><p class="note" style="margin:10px 0 0">"Credits customers hold" is money you still owe if they cash out. Test accounts are never counted.</p></div>';
+    var feats = d.features||[];
+    h += '<div class="sec"><h2>Cards to hand over '+(d.handover.length?'<span class="dot">'+d.handover.length+'</span>':'')+'</h2>'+(d.handover.length ? d.handover.map(function(p){ return '<div class="li"><div class="ph">'+img(p.photo_url)+'</div><div class="grow"><b>'+esc(p.customer)+'</b> '+(p.is_test?'<span class="pill test">TEST</span>':'')+'<br><small>'+esc(p.name||'Card')+' · '+money(p.value_cents)+' · '+esc(p.game)+'</small></div><button class="btn good sm" data-del="'+p.id+'">Handed over</button></div>'; }).join('') : '<div class="empty">No cards waiting. Cards show here when a customer taps Redeem.</div>')+'</div>';
+    h += '<div class="sec"><h2>Feature requests '+(feats.length?'<span class="dot">'+feats.length+'</span>':'')+'</h2>'+(feats.length ? feats.map(function(f){ return '<div class="li" style="align-items:flex-start"><div class="grow"><b>'+esc(f.customer)+'</b> '+(f.is_test?'<span class="pill test">TEST</span>':'')+' <small>'+new Date(f.created_at).toLocaleDateString()+'</small><br>'+esc(f.body)+'</div><button class="btn sm" data-fd="'+f.id+'">Done</button></div>'; }).join('') : '<div class="empty">No new requests.</div>')+'</div>';
+    h += '<div class="sec"><h2>Real money so far</h2><div class="kpis"><div class="kpi"><b>'+money(t.loaded_cents)+'</b><small>Credits sold</small></div><div class="kpi"><b>'+money(t.cashed_out_cents)+'</b><small>Paid out</small></div><div class="kpi"><b>'+money(t.fees_cents)+'</b><small>Cash-out fees</small></div><div class="kpi"><b>'+money(t.credits_owed_cents)+'</b><small>Credits customers hold</small></div><div class="kpi"><b>'+t.customers+'</b><small>Customers</small></div><div class="kpi"><b>'+(t.stored_cards||0)+'</b><small>Cards stored for customers</small></div><div class="kpi"><b>'+money(Number(t.loaded_cents)-Number(t.cashed_out_cents)-Number(t.credits_owed_cents))+'</b><small>Kept by the house</small></div></div><p class="note" style="margin:10px 0 0">"Credits customers hold" is money you still owe if they cash out. Test accounts are never counted.</p></div>';
     b.innerHTML = h;
     b.querySelectorAll('.req').forEach(function(el){
       var id = el.dataset.req, method = null, acc = el.querySelector('[data-acc]');
@@ -93,6 +97,7 @@
       async function go(accept){ acc.disabled = true; var r = await rpc('rips_staff_request_resolve', {p_req:Number(id), p_accept:accept, p_method:method}); toast(r && r.ok ? (accept?'Accepted':'Denied') : ((r&&r.error)||'Failed')); load(true); }
       acc.onclick = function(){ if(method) go(true); }; el.querySelector('[data-deny]').onclick = function(){ if(confirm('Deny this request?')) go(false); };
     });
+    b.querySelectorAll('[data-fd]').forEach(function(x){ x.onclick = async function(){ x.disabled = true; await rpc('rips_staff_feature_done', {p_id:Number(x.dataset.fd)}); load(true); }; });
     b.querySelectorAll('[data-del]').forEach(function(x){ x.onclick = async function(){ x.disabled = true; var r = await rpc('rips_staff_deliver', {p_pull:Number(x.dataset.del)}); toast(r && r.ok ? 'Marked handed over' : ((r&&r.error)||'Failed')); load(true); }; });
   }
 
@@ -102,7 +107,7 @@
     var h = '<div class="row" style="margin-bottom:12px"><button class="btn gold grow" id="p_new">+ New pack</button><button class="btn" id="p_test">View as customer (test mode)</button></div>';
     h += d.games.length ? d.games.map(function(g){
       var profit = Number(g.sales_cents)-Number(g.payout_cents), cat = d.categories.find(function(c){ return String(c.id)===String(g.category_id); });
-      return '<button class="sec" data-g="'+g.id+'" style="display:flex;gap:12px;width:100%;text-align:left;align-items:center"><div class="art" style="width:64px;height:64px">'+(g.art_url?img(g.art_url):'No art')+'</div><div class="grow"><b style="font-size:17px">'+esc(g.name)+'</b> <span class="pill st '+(g.status==='live'?'live':'')+'">'+g.status+'</span><br><small class="note">'+esc(cat?cat.name:'No category')+' · '+g.cards.length+' cards · '+g.opened+' opened</small><br><small class="note">Sales '+money(g.sales_cents)+' · Profit '+money(profit)+(Number(g.sales_cents)>0?' ('+Math.round(profit*100/Number(g.sales_cents))+'%)':'')+'</small></div><div style="font-size:20px;font-weight:900;color:var(--gold)">'+(g.price_cents?money(g.price_cents):'—')+'</div></button>'; }).join('') : '<div class="empty">No packs yet. Tap "New pack" to build the first one.</div>';
+      return '<button class="sec" data-g="'+g.id+'" style="display:flex;gap:12px;width:100%;text-align:left;align-items:center"><div class="art" style="width:72px;height:72px;border:0">'+HRArt.html(g.art_url, g.art_style)+'</div><div class="grow"><b style="font-size:17px">'+esc(g.name)+'</b> <span class="pill st '+(g.status==='live'?'live':'')+'">'+g.status+'</span><br><small class="note">'+esc(cat?cat.name:'No category')+' · '+g.cards.length+' cards · '+g.opened+' opened</small><br><small class="note">Sales '+money(g.sales_cents)+' · Profit '+money(profit)+(Number(g.sales_cents)>0?' ('+Math.round(profit*100/Number(g.sales_cents))+'%)':'')+'</small></div><div style="font-size:20px;font-weight:900;color:var(--gold)">'+(g.price_cents?money(g.price_cents):'—')+'</div></button>'; }).join('') : '<div class="empty">No packs yet. Tap "New pack" to build the first one.</div>';
     b.innerHTML = h;
     document.getElementById('p_new').onclick = newPack; document.getElementById('p_test').onclick = viewAsCustomer;
     b.querySelectorAll('[data-g]').forEach(function(x){ x.onclick = function(){ A.game = x.dataset.g; paint(); window.scrollTo(0,0); }; });
@@ -114,20 +119,21 @@
   async function viewAsCustomer(){ var r = await rpc('rips_staff_test_session'); if(r && r.ok){ try{ localStorage.setItem('hr_test_token', r.token); }catch(e){} window.open('houserips/?test=1', '_blank'); } else toast((r&&r.error)||'Failed'); }
 
   /* ---------------------------------------------------------------- builder */
-  function payload(g, over){ return Object.assign({ id:g.id, name:g.name, category_id:g.category_id, art_url:g.art_url, house_pct:g.house_pct, rate_pcm:g.rate_pcm, reveals:g.reveals, status:g.status }, over||{}); }
+  function payload(g, over){ return Object.assign({ id:g.id, name:g.name, category_id:g.category_id, art_url:g.art_url, art_style:g.art_style||'chest-gold', house_pct:g.house_pct, rate_pcm:g.rate_pcm, reveals:g.reveals, status:g.status }, over||{}); }
   async function saveGame(g, over, quiet){ var r = await rpc('rips_staff_game_save', {p_game:payload(g, over)}); if(r && r.game){ var i = A.data.games.findIndex(function(x){ return x.id===g.id; }); if(i>=0) A.data.games[i] = r.game; } if(!r || !r.ok) toast((r&&r.error)||'Could not save'); else if(!quiet) toast('Saved'); A.sig = ''; paint(); return r; }
   function previewHtml(g, h, r){
     var d = RipsMath.describe(g.cards, h, r), live = RipsMath.tierOdds(g.cards, Number(g.surplus_cents)), hasG = d.pool.gq>0;
     if(d.pool.n<=0) return '<div class="empty">'+(hasG?'Grail is in. Now add the other cards to see the pack price.':'Start by adding the grail.')+'</div>';
     return '<div class="row" style="align-items:flex-end"><div class="grow"><small class="note">PACK PRICE</small><div class="price">'+money(d.price_cents)+'</div></div><div style="text-align:right"><small class="note">AVERAGE PULL</small><div style="font-size:20px;font-weight:800">'+money(d.avg_pull_cents)+'</div></div></div>'+
-      '<div class="kpis" style="margin-top:12px"><div class="kpi"><b>'+Math.round(d.margin_if_keep*100)+'%</b><small>House keeps if every card is kept</small></div><div class="kpi"><b>'+Math.round(d.margin_if_sell*100)+'%</b><small>House keeps if every card is sold back</small></div><div class="kpi"><b>'+(hasG?'1 in '+d.grail_every.toLocaleString():'—')+'</b><small>Grail on average</small></div></div>'+
-      '<div class="odds" style="margin-top:14px"><b></b><b class="note">TIER</b><b class="note">NOW</b><b class="note">CARDS</b>'+TIERS.map(function(t){ var q = d.pool.tiers[t]; if(!q && t!=='grand') return ''; return '<i style="background:'+TC[t]+'"></i><span>'+TL[t]+'</span><b>'+(t==='grand'&&!hasG?'none':pct(live[t]))+'</b><span class="note">'+q+'</span>'; }).join('')+'</div>'+
-      (hasG ? '<p class="note" style="margin:10px 0 0">Grail chance slides from '+pct(d.odds_start.grand)+' (no spare profit) up to '+pct(d.odds_max.grand)+' (spare profit covers the grail). Customers see the live number.</p>' : '<p class="note" style="margin:10px 0 0;color:var(--bad)">No grail in stock. Add one to switch the grail tier back on.</p>');
+      '<div class="kpis" style="margin-top:12px"><div class="kpi"><b>'+Math.round(d.margin_if_keep*100)+'%</b><small>House keeps if every card is kept</small></div><div class="kpi"><b>'+Math.round(d.margin_if_sell*100)+'%</b><small>House keeps if every card is sold back</small></div><div class="kpi"><b>'+(hasG?'1 in '+d.grail_every.toLocaleString():'—')+'</b><small>Projected grail rate</small></div></div>'+
+      '<div class="odds" style="margin-top:14px"><b></b><b class="note">TIER</b><b class="note">NOW</b><b class="note">CARDS</b>'+TIERS.map(function(t){ var q = d.pool.tiers[t]; if(!q && t!=='grand') return ''; return '<i style="background:'+TC[t]+'"></i><span>'+(t==='grand'?TL[t]:'<button class="lnk" data-tier="'+t+'">'+TL[t]+' ✎</button>')+'</span><b>'+(t==='grand'&&!hasG?'none':pct(live[t]))+'</b><span class="note">'+q+'</span>'; }).join('')+'</div><p class="note" style="margin:8px 0 0">Tap Floor, Mid Tier or Legendary to set the percentage you want. It works out how many of each card to add.</p>'+
+      (hasG ? '<p class="note" style="margin:10px 0 0">Grail chance slides from '+pct(d.odds_start.grand)+' (no spare profit) up to '+pct(d.odds_max.grand)+' (spare profit covers the grail). Customers see the live number. The "1 in '+d.grail_every.toLocaleString()+'" figure is a long-run projection only: any single grail can come much sooner or take many times longer.</p>' : '<p class="note" style="margin:10px 0 0;color:var(--bad)">No grail in stock. Add one to switch the grail tier back on.</p>');
   }
   function paintBuilder(b, g){
     var d = A.data, profit = Number(g.sales_cents)-Number(g.payout_cents), noCards = !g.cards.length;
     var h = '<button class="btn sm" id="b_back" style="margin-bottom:10px">‹ All packs</button>';
-    h += '<div class="sec"><div class="row" style="align-items:flex-start"><button class="art" id="b_art">'+(g.art_url?img(g.art_url):'Tap to add pack art')+'</button><div class="grow"><label class="fld"><span>PACK NAME</span><input id="b_name" value="'+esc(g.name)+'" maxlength="40"></label><label class="fld" style="margin:0"><span>CATEGORY</span><select id="b_cat">'+d.categories.map(function(c){ return '<option value="'+c.id+'" '+(String(c.id)===String(g.category_id)?'selected':'')+'>'+esc(c.name)+'</option>'; }).join('')+'</select></label></div></div>'+
+    h += '<div class="sec"><div class="row" style="align-items:flex-start"><button class="art" id="b_art" style="width:124px;height:124px;border:0">'+HRArt.html(g.art_url, g.art_style)+'</button><div class="grow"><label class="fld"><span>PACK NAME</span><input id="b_name" value="'+esc(g.name)+'" maxlength="40"></label><label class="fld" style="margin:0"><span>CATEGORY</span><select id="b_cat">'+d.categories.map(function(c){ return '<option value="'+c.id+'" '+(String(c.id)===String(g.category_id)?'selected':'')+'>'+esc(c.name)+'</option>'; }).join('')+'</select></label></div></div>'+
+      '<p class="note" style="margin:10px 0 6px">Tap the picture to upload the card that shows on the pack. Then pick how it is displayed:</p><div class="styles">'+Object.keys(HRArt.THEMES).map(function(k){ return '<button class="sty '+((g.art_style||'chest-gold')===k?'on':'')+'" data-sty="'+k+'"><div>'+HRArt.html(g.art_url, k)+'</div><small>'+HRArt.THEMES[k].name+'</small></button>'; }).join('')+'</div>'+
       '<div class="row" style="margin-top:12px"><span class="pill st '+(g.status==='live'?'live':'')+'">'+g.status+'</span><span class="grow"></span>'+(g.status==='live' ? '<button class="btn sm" data-st="paused">Pause</button>' : '<button class="btn good sm" data-st="live">Go live</button>')+(g.status!=='draft'?'':'')+'</div></div>';
     h += '<div class="sec"><h2>Price and odds</h2><div id="b_prev">'+previewHtml(g, g.house_pct, g.rate_pcm)+'</div>'+
       '<label class="fld" style="margin-top:14px"><span>HOUSE KEEPS: <b id="b_hv" style="color:var(--ink)">'+g.house_pct+'%</b> of every dollar spent on this pack</span><input type="range" class="sl" id="b_house" min="0" max="95" step="1" value="'+g.house_pct+'"></label>'+
@@ -141,11 +147,14 @@
     b.innerHTML = h;
     document.getElementById('b_back').onclick = function(){ A.game = null; paint(); };
     document.getElementById('b_art').onclick = async function(){ var f = await pickFile(false); if(!f) return; toast('Uploading…'); var u = await upload(f, 900); if(u) saveGame(g, {art_url:u}); };
+    b.querySelectorAll('[data-sty]').forEach(function(x){ x.onclick = function(){ saveGame(g, {art_style:x.dataset.sty}, true); }; });
     document.getElementById('b_name').onchange = function(){ saveGame(g, {name:this.value}); };
     document.getElementById('b_cat').onchange = function(){ saveGame(g, {category_id:this.value}); };
     b.querySelectorAll('[data-st]').forEach(function(x){ x.onclick = function(){ if(x.dataset.st==='live' && !confirm('Go live? Customers will be able to buy this pack at '+money(g.price_cents)+'.')) return; saveGame(g, {status:x.dataset.st}); }; });
     var hs = document.getElementById('b_house'), rs = document.getElementById('b_rate'), prev = document.getElementById('b_prev');
-    function slide(){ A.sliding = true; document.getElementById('b_hv').textContent = hs.value+'%'; document.getElementById('b_rv').textContent = (rs.value/1000).toFixed(3)+'%'; prev.innerHTML = previewHtml(g, Number(hs.value), Number(rs.value)); }
+    function wireTiers(){ prev.querySelectorAll('[data-tier]').forEach(function(x){ x.onclick = function(){ tierTool(g, x.dataset.tier); }; }); }
+    wireTiers();
+    function slide(){ A.sliding = true; document.getElementById('b_hv').textContent = hs.value+'%'; document.getElementById('b_rv').textContent = (rs.value/1000).toFixed(3)+'%'; prev.innerHTML = previewHtml(g, Number(hs.value), Number(rs.value)); wireTiers(); }
     function commit(){ A.sliding = false; saveGame(g, {house_pct:Number(hs.value), rate_pcm:Number(rs.value)}, true); }
     hs.oninput = slide; rs.oninput = slide; hs.onchange = commit; rs.onchange = commit;
     document.getElementById('b_add').onclick = function(){ cardForm(g, null); };
@@ -153,6 +162,43 @@
     b.querySelectorAll('[data-rv]').forEach(function(x){ x.onclick = function(){ var s = g.reveals.slice(), i = s.indexOf(x.dataset.rv); if(i>=0){ if(s.length===1){ toast('Keep at least one'); return; } s.splice(i,1); } else s.push(x.dataset.rv); saveGame(g, {reveals:s}, true); }; });
     document.getElementById('b_seed').onclick = async function(){ if(!confirm('Publish the current seed so past pulls can be verified, and start a fresh one?')) return; var r = await rpc('rips_staff_rotate_seed', {p_game:g.id}); toast(r && r.ok ? 'New seed started' : ((r&&r.error)||'Failed')); load(true); };
     document.getElementById('b_del').onclick = async function(){ if(!confirm('Delete "'+g.name+'"? Customers will no longer see it.')) return; var r = await rpc('rips_staff_game_delete', {p_game:g.id}); if(r && r.ok){ A.game = null; toast('Deleted'); } else toast((r&&r.error)||'Failed'); load(true); };
+  }
+  /* Set the share of pulls each tier should get; work out the card quantities that hit it. */
+  function tierPlan(g, want){
+    var T = ['floor','mid','legendary'], cur = {}, cards = {};
+    T.forEach(function(t){ cards[t] = g.cards.filter(function(c){ return c.tier===t; }); cur[t] = cards[t].reduce(function(a,c){ return a+c.qty; }, 0); });
+    var act = T.filter(function(t){ return want[t]>0; });
+    if(!act.length) return { error:'Set at least one tier above 0%.' };
+    if(act.some(function(t){ return !cards[t].length; })) return { error:'Add at least one card to a tier before giving it a percentage.' };
+    if(Math.abs(T.reduce(function(a,t){ return a+want[t]; }, 0)-100) > 0.01) return { error:'The three percentages must add up to 100.' };
+    var N = Math.max(1, Math.ceil(Math.max.apply(null, act.map(function(t){ return cur[t]/(want[t]/100); })))), q = {}, ok = false;
+    for(var i=0;i<4000 && !ok;i++, N++){ ok = true; T.forEach(function(t){ q[t] = Math.round(N*want[t]/100); if(want[t]>0 && (q[t]<cur[t] || q[t]<1)) ok = false; }); }
+    if(!ok) return { error:'Could not find whole-card quantities for those numbers. Try rounder percentages.' };
+    var out = {}, rows = [];
+    T.forEach(function(t){ var cs = cards[t], tot = cur[t], left = q[t];
+      var base = cs.map(function(c){ var share = tot>0 ? q[t]*c.qty/tot : q[t]/cs.length; return { c:c, n:Math.max(want[t]>0?c.qty:0, Math.floor(share)), f:share-Math.floor(share) }; });
+      left -= base.reduce(function(a,x){ return a+x.n; }, 0);
+      base.slice().sort(function(a,b){ return b.f-a.f; }).forEach(function(x){ if(left>0){ x.n++; left--; } });
+      for(var k=0; left<0 && k<base.length*3; k++){ var x = base[k%base.length]; if(x.n>(want[t]>0?x.c.qty:0)){ x.n--; left++; } }
+      base.forEach(function(x){ out[x.c.id] = x.n; rows.push({ c:x.c, n:x.n }); }); });
+    var after = g.cards.map(function(c){ return Object.assign({}, c, { qty: out[c.id]!==undefined ? out[c.id] : c.qty }); });
+    return { qty:out, rows:rows, price:RipsMath.packPrice(after, g.house_pct, g.rate_pcm), total:rows.reduce(function(a,r){ return a+r.n; }, 0) };
+  }
+  function tierTool(g, focus){
+    var T = ['floor','mid','legendary'], n = g.cards.filter(function(c){ return c.tier!=='grand'; }).reduce(function(a,c){ return a+c.qty; }, 0), want = {};
+    T.forEach(function(t){ var q = g.cards.filter(function(c){ return c.tier===t; }).reduce(function(a,c){ return a+c.qty; }, 0); want[t] = n>0 ? Math.round(q*1000/n)/10 : 0; });
+    var m = modal('<h3>Set tier percentages</h3><p class="note">Share of non-grail pulls for each tier. They must add up to 100.</p><div class="three">'+T.map(function(t){ return '<label class="fld"><span style="color:'+TC[t]+'">'+TL[t].toUpperCase()+' %</span><input inputmode="decimal" data-w="'+t+'" value="'+want[t]+'"></label>'; }).join('')+'</div><div id="tt_out"></div><div class="row"><button class="btn grow" id="tt_cancel">Cancel</button><button class="btn gold grow" id="tt_apply" disabled>Apply new numbers</button></div>');
+    var plan = null, out = m.querySelector('#tt_out'), ap = m.querySelector('#tt_apply');
+    function calc(){
+      m.querySelectorAll('[data-w]').forEach(function(i){ want[i.dataset.w] = parseFloat(i.value)||0; });
+      plan = tierPlan(g, want); ap.disabled = !!plan.error;
+      if(plan.error){ var sum = T.reduce(function(a,t){ return a+want[t]; }, 0); out.innerHTML = '<p class="note" style="color:var(--bad)">'+esc(plan.error)+' (now '+(Math.round(sum*10)/10)+'%)</p>'; return; }
+      out.innerHTML = plan.rows.map(function(r){ var d = r.n-r.c.qty; return '<div class="li"><div class="ph" style="width:34px;height:48px">'+img(r.c.photo_url)+'</div><div class="grow"><span class="pill" style="--tc:'+TC[r.c.tier]+'">'+TL[r.c.tier]+'</span> <b>'+money(r.c.value_cents)+'</b><br><small>'+esc(r.c.name||'')+'</small></div><div style="text-align:right"><b>'+r.c.qty+' → '+r.n+'</b><br><small style="color:'+(d>0?'var(--good)':d<0?'var(--bad)':'var(--mute)')+'">'+(d>0?'add '+d:d<0?'remove '+(-d):'no change')+'</small></div></div>'; }).join('')+
+        '<p class="note" style="margin:10px 0">'+plan.total+' non-grail cards in the pack. Pack price becomes <b style="color:var(--gold)">'+money(plan.price)+'</b> (now '+money(g.price_cents)+').</p>';
+    }
+    m.querySelectorAll('[data-w]').forEach(function(i){ i.oninput = calc; if(i.dataset.w===focus) setTimeout(function(){ i.focus(); i.select(); }, 50); }); calc();
+    m.querySelector('#tt_cancel').onclick = closeModal;
+    ap.onclick = async function(){ if(!plan || plan.error) return; ap.disabled = true; var r = await rpc('rips_staff_qty_apply', {p_game:g.id, p_qty:plan.qty}); if(r && r.ok){ closeModal(); toast('Applied. Pack price is now '+money(r.game.price_cents)); load(true); } else { ap.disabled = false; toast((r&&r.error)||'Failed'); } };
   }
   function cardForm(g, c){
     var isNew = !c, hasGrail = g.cards.some(function(x){ return x.tier==='grand'; }), lastBb = 80; try{ lastBb = Number(localStorage.getItem('hr_last_bb')||80); }catch(e){}

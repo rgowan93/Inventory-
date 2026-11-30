@@ -1,125 +1,223 @@
 /* House Rips — reveal animations. The server has already decided the pull before any of
    this runs; these only reveal it. Everything animates transform/opacity (GPU) so it stays
-   smooth on phones. Filler tiles are an even sample of the cards in the pack — never
+   smooth on phones. Filler tiles are a random sample of the cards in the pack — never
    arranged to fake a near miss. */
 (function(){
   'use strict';
-  var TC = { floor:'#7f8db3', mid:'#3fc7ff', legendary:'#b46bff', grand:'#ffc83d' };
+  var TC = { floor:'#8fa0cf', mid:'#2fd0ff', legendary:'#c264ff', grand:'#ffc83d' };
   var TL = { floor:'Floor', mid:'Mid Tier', legendary:'Legendary', grand:'GRAND' };
-  var running = [], skipped = false;
+  var LOGO = '../logo.png';
+  var running = [], timers = [], skipped = false, aborted = false, userRes = null;
   var reduce = false; try{ reduce = matchMedia('(prefers-reduced-motion: reduce)').matches; }catch(e){}
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
-  function wait(ms){ return new Promise(function(r){ setTimeout(r, skipped ? 0 : ms); }); }
+  function wait(ms){ return new Promise(function(r){ var t = setTimeout(r, (skipped||aborted) ? 0 : ms); timers.push(t); }); }
+  function later(fn, ms){ var t = setTimeout(fn, ms); timers.push(t); return t; }
   function anim(el, frames, opts){
     opts = Object.assign({ fill:'forwards', easing:'ease' }, opts);
-    if(skipped || reduce) opts.duration = Math.min(opts.duration||0, 120);
+    if(skipped || aborted || reduce){ opts.duration = Math.min(opts.duration||0, 120); opts.delay = 0; }
     var a = el.animate(frames, opts); running.push(a);
     return a.finished.catch(function(){}).then(function(){ var i = running.indexOf(a); if(i>=0) running.splice(i,1); });
   }
-  function skip(){ skipped = true; running.slice().forEach(function(a){ try{ a.finish(); }catch(e){} }); }
+  function finishAll(){ running.slice().forEach(function(a){ try{ a.finish(); }catch(e){} }); }
+  function skip(){ skipped = true; finishAll(); }                       // tap the stage: fast-forward the current spin
+  function abort(){ aborted = true; skipped = true; finishAll(); if(userRes){ var r = userRes; userRes = null; r('abort'); } }   // "Reveal all"
+  function user(setup){ if(aborted) return Promise.resolve('abort'); return new Promise(function(res){ userRes = res; setup(function(v){ if(userRes===res) userRes = null; res(v); }); }); }
   function buzz(p){ try{ if(navigator.vibrate) navigator.vibrate(p); }catch(e){} }
+  function rnd(a, b){ return a + Math.floor(Math.random()*(b-a+1)); }
+  function pref(k, v){ try{ if(v===undefined) return localStorage.getItem(k); localStorage.setItem(k, v); }catch(e){} return null; }
   function preload(urls){
-    var list = urls.filter(Boolean).filter(function(u, i, a){ return a.indexOf(u)===i; }).slice(0, 40);
+    var list = urls.concat([LOGO]).filter(Boolean).filter(function(u, i, a){ return a.indexOf(u)===i; }).slice(0, 40);
     var all = Promise.all(list.map(function(u){ return new Promise(function(res){ var im = new Image(); im.onload = im.onerror = res; im.src = u; if(im.decode) im.decode().then(res, res); }); }));
     return Promise.race([all, new Promise(function(r){ setTimeout(r, 2500); })]);
   }
   function filler(game, n, pull){
     var cs = (game.cards||[]).filter(function(c){ return c.photo_url; }); if(!cs.length) cs = [pull];
-    /* weighted so common tiers show more often than the grail, like the real pack */
     var W = { floor:6, mid:3, legendary:2, grand:1 }, bag = []; cs.forEach(function(c){ for(var k=0;k<(W[c.tier]||1);k++) bag.push(c); });
     var out = []; for(var i=0;i<n;i++) out.push(bag[Math.floor(Math.random()*bag.length)]); return out;
   }
   function tile(c){ return '<div class="t" style="--tc:'+TC[c.tier]+'"><img src="'+esc(c.photo_url)+'" alt="" draggable="false"></div>'; }
+  function hint(m, t){ var h = m.querySelector('.hint'); if(h) h.textContent = t; }
 
-  /* ---- 1. Reel: a strip of cards slows down under the marker ---- */
+  /* shared "how many shuffles + press to start" controls for the reel and the wheel */
+  function startControls(m, label){
+    var n = Math.min(5, Math.max(1, parseInt(pref('hr_shuffles')||'2', 10)||2));
+    var c = document.createElement('div'); c.className = 'ctl';
+    c.innerHTML = '<div class="ctl-l">Shuffles</div><div class="ctl-n">'+[1,2,3,4,5].map(function(k){ return '<button data-n="'+k+'" class="'+(k===n?'on':'')+'">'+k+'</button>'; }).join('')+'</div><button class="go">'+label+'</button>';
+    m.appendChild(c);
+    c.querySelectorAll('[data-n]').forEach(function(b){ b.onclick = function(){ n = Number(b.dataset.n); pref('hr_shuffles', String(n)); c.querySelectorAll('[data-n]').forEach(function(x){ x.classList.toggle('on', x===b); }); }; });
+    anim(c.querySelector('.go'), [{transform:'scale(1)'},{transform:'scale(1.05)'},{transform:'scale(1)'}], {duration:1100, iterations:Infinity, fill:'none'});
+    return user(function(done){ c.querySelector('.go').onclick = function(){ buzz(15); done(n); }; }).then(function(v){ c.remove(); return v==='abort' ? 0 : v; });
+  }
+
+  /* ---- 1. Reel ---- */
   function reel(m, pull, game, fast){
-    var N = 46, at = 40, W = 142, cs = filler(game, N, pull); cs[at] = pull;
-    m.innerHTML = '<div class="reel"><div class="marker"></div><div class="strip">'+cs.map(tile).join('')+'</div></div><div class="hint">Rolling…</div>';
-    var strip = m.querySelector('.strip'), jit = (Math.random()*2-1)*46, end = -(at*W + 66 + jit), mid = -(at*W + 66);
-    var lastTick = 0, tick = setInterval(function(){ var x = new DOMMatrixReadOnly(getComputedStyle(strip).transform).m41, i = Math.floor(-x/W); if(i!==lastTick){ lastTick = i; buzz(4); } }, 60);
-    return anim(strip, [{transform:'translate3d(-66px,0,0)'},{transform:'translate3d('+end+'px,0,0)'}], {duration: fast?2300:5400, easing:'cubic-bezier(.1,.78,.1,1)'})
-      .then(function(){ clearInterval(tick); return anim(strip, [{transform:'translate3d('+end+'px,0,0)'},{transform:'translate3d('+mid+'px,0,0)'}], {duration:260, easing:'ease-out'}); })
-      .then(function(){ var t = strip.children[at]; return anim(t, [{transform:'scale(1)'},{transform:'scale(1.09)'},{transform:'scale(1)'}], {duration:330}); });
-  }
-
-  /* ---- 2. Wheel ---- */
-  function wheel(m, pull, game, fast){
-    var SEG = 12, k = Math.floor(Math.random()*SEG), cs = filler(game, SEG, pull); cs[k] = pull;
-    var stops = cs.map(function(c, i){ var col = TC[c.tier], a = i*30; return col+(i%2?'cc':'88')+' '+a+'deg '+(a+30)+'deg'; }).join(',');
-    m.innerHTML = '<div class="wheelwrap"><div class="pin"></div><div class="wheel" style="background:conic-gradient('+stops+'),#141826"></div><div class="hub">HR</div></div><div class="hint">Spinning…</div>';
-    var w = m.querySelector('.wheel'), r = w.getBoundingClientRect().width/2;
-    w.innerHTML = cs.map(function(c, i){ return '<img src="'+esc(c.photo_url)+'" alt="" style="transform:rotate('+(i*30+15)+'deg) translateY('+(-r*0.9)+'px)">'; }).join('');
-    var turns = fast?4:7, rot = 360*turns - (k+0.5)*30 - (Math.random()*2-1)*10;
-    return anim(w, [{transform:'rotate(0deg)'},{transform:'rotate('+rot+'deg)'}], {duration: fast?2500:5600, easing:'cubic-bezier(.12,.72,.08,1)'}).then(function(){ buzz(18); return wait(250); });
-  }
-
-  /* ---- 3. Pick a card: nine face-down cards, the one you tap is your pull ---- */
-  function pick(m, pull, game, fast){
-    var cs = filler(game, 9, pull);
-    m.innerHTML = '<div class="pickg">'+cs.map(function(c, i){ return '<div class="pk" data-i="'+i+'"><div class="bk">HR</div><div class="ft" style="--tc:'+TC[c.tier]+'"><img alt=""></div></div>'; }).join('')+'</div><div class="hint">Tap a card</div>';
-    var els = [].slice.call(m.querySelectorAll('.pk'));
-    els.forEach(function(e, i){ anim(e, [{transform:'translateY(40px) scale(.8)', opacity:0},{transform:'none', opacity:1}], {duration:260, delay:i*35, easing:'cubic-bezier(.2,.9,.3,1.3)', fill:'both'}); });
-    return new Promise(function(res){
-      var done = false;
-      function choose(i){
-        if(done) return; done = true; buzz(12); m.querySelector('.hint').textContent = '';
-        var e = els[i]; e.querySelector('.ft').style.setProperty('--tc', TC[pull.tier]); e.querySelector('img').src = pull.photo_url;
-        els.forEach(function(o, j){ if(j!==i){ o.querySelector('img').src = cs[j].photo_url; } });
-        anim(e, [{transform:'rotateY(0) scale(1)'},{transform:'rotateY(90deg) scale(1.12)'},{transform:'rotateY(180deg) scale(1.08)'}], {duration:520, easing:'ease-in-out'})
-          .then(function(){ els.forEach(function(o, j){ if(j!==i) anim(o, [{transform:'rotateY(0)', opacity:1},{transform:'rotateY(180deg)', opacity:.35}], {duration:380, delay:j*25}); }); return wait(fast?450:800); })
-          .then(res);
-      }
-      els.forEach(function(e, i){ e.addEventListener('pointerdown', function(){ choose(i); }); });
-      Reveal._auto = function(){ choose(Math.floor(Math.random()*9)); };
-      if(fast) setTimeout(function(){ choose(Math.floor(Math.random()*9)); }, 1500);
+    var W = 142, STEP = 11;
+    m.innerHTML = '<div class="reel"><div class="marker"></div><div class="strip" style="transform:translate3d(-350px,0,0)">'+filler(game, 7, pull).map(tile).join('')+'</div></div><div class="hint">'+(fast?'Rolling…':'Pick your shuffles, then roll')+'</div>';
+    var strip = m.querySelector('.strip');
+    return (fast ? Promise.resolve(0) : startControls(m, 'ROLL')).then(function(S){
+      var at = S*STEP + 46, cs = filler(game, at+6, pull); cs[at] = pull;
+      strip.innerHTML = cs.map(tile).join('');
+      var pos = -(2*W + 66), lastTick = 0, tick = setInterval(function(){ var x = new DOMMatrixReadOnly(getComputedStyle(strip).transform).m41, i = Math.floor(-x/W); if(i!==lastTick){ lastTick = i; buzz(4); } }, 60);
+      function to(x, ms, ease){ var from = pos; pos = x; return anim(strip, [{transform:'translate3d('+from+'px,0,0)'},{transform:'translate3d('+x+'px,0,0)'}], {duration:ms, easing:ease}); }
+      var chain = Promise.resolve();
+      for(var s=1;s<=S;s++) (function(s){ chain = chain.then(function(){ hint(m, 'Shuffle '+s+' of '+S); return to(-((s*STEP+2)*W + 66 + (Math.random()*2-1)*40), 720, 'cubic-bezier(.5,0,.3,1)'); }).then(function(){ return wait(420); }); })(s);
+      var jit = (Math.random()*2-1)*46;
+      return chain.then(function(){ hint(m, 'Rolling…'); return to(-(at*W + 66 + jit), fast?3300:7600, 'cubic-bezier(.08,.72,.08,1)'); })
+        .then(function(){ clearInterval(tick); return to(-(at*W + 66), 300, 'ease-out'); })
+        .then(function(){ var t = strip.children[at]; t.classList.add('hit'); return anim(t, [{transform:'scale(1)'},{transform:'scale(1.12)'},{transform:'scale(1.04)'}], {duration:420}); })
+        .then(function(){ return wait(250); });
     });
   }
 
-  /* ---- 4. Vault ---- */
-  function vault(m, pull, game, fast){
-    m.innerHTML = '<div style="perspective:900px"><div class="vault" style="--tc:'+TC[pull.tier]+'"><div class="body"></div><div class="glow"></div><div class="door"><div class="dial"></div></div></div></div><div class="hint">Cracking the vault…</div>';
-    var v = m.querySelector('.vault'), d = m.querySelector('.dial'), door = m.querySelector('.door'), glow = m.querySelector('.glow'), f = fast ? .5 : 1;
-    return anim(d, [{transform:'rotate(0)'},{transform:'rotate(250deg)', offset:.35},{transform:'rotate(-110deg)', offset:.7},{transform:'rotate(400deg)'}], {duration:2600*f, easing:'ease-in-out'})
-      .then(function(){ buzz([20,40,20]); return anim(v, [{transform:'translateX(0)'},{transform:'translateX(-9px) rotate(-1deg)'},{transform:'translateX(9px) rotate(1deg)'},{transform:'translateX(-6px)'},{transform:'translateX(6px)'},{transform:'translateX(0)'}], {duration:520*f}); })
-      .then(function(){ anim(glow, [{opacity:0},{opacity:1}], {duration:700*f}); return anim(door, [{transform:'rotateY(0)'},{transform:'rotateY(-112deg)'}], {duration:900*f, easing:'cubic-bezier(.5,0,.2,1)'}); })
-      .then(function(){ return wait(200); });
+  /* ---- 2. Wheel ---- */
+  function pt(a, r){ var x = a*Math.PI/180; return (100 + r*Math.sin(x)).toFixed(2)+','+(100 - r*Math.cos(x)).toFixed(2); }
+  function wheelSvg(cs){
+    var h = '';
+    cs.forEach(function(c, i){ var a0 = i*30, a1 = a0+30, col = TC[c.tier];
+      h += '<path d="M100,100 L'+pt(a0,92)+' A92,92 0 0 1 '+pt(a1,92)+' Z" fill="'+col+'" fill-opacity="'+(i%2?'.30':'.16')+'" stroke="#0b0d14" stroke-width="1.2"/>'+
+           '<path d="M'+pt(a0+1,89)+' A89,89 0 0 1 '+pt(a1-1,89)+'" stroke="'+col+'" stroke-width="5" fill="none" stroke-linecap="round"/>'+
+           '<g transform="rotate('+(a0+15)+' 100 100)"><rect x="88.5" y="17.5" width="23" height="32" rx="2.5" fill="#0b0d14" stroke="'+col+'" stroke-width="1.4"/><image href="'+esc(c.photo_url)+'" x="89.5" y="18.5" width="21" height="30" preserveAspectRatio="xMidYMid slice"/></g>'; });
+    return h;
+  }
+  function wheel(m, pull, game, fast){
+    var SEG = 12, bulbs = ''; for(var b=0;b<24;b++) bulbs += '<circle cx="'+pt(b*15,97.5).split(',')[0]+'" cy="'+pt(b*15,97.5).split(',')[1]+'" r="1.7" class="bulb b'+(b%2)+'"/>';
+    m.innerHTML = '<div class="wheelwrap"><div class="pin"></div><svg class="wheel" viewBox="0 0 200 200"><circle cx="100" cy="100" r="92" fill="#141826"/><g class="segs">'+wheelSvg(filler(game, SEG, pull))+'</g></svg>'+
+      '<svg class="rim" viewBox="0 0 200 200"><circle cx="100" cy="100" r="96.5" fill="none" stroke="#2a3152" stroke-width="7"/><circle cx="100" cy="100" r="96.5" fill="none" stroke="#ffc83d" stroke-width="1" opacity=".6"/>'+bulbs+'</svg>'+
+      '<div class="hub"><img src="'+LOGO+'" alt=""></div></div><div class="hint">'+(fast?'Spinning…':'Pick your shuffles, then spin')+'</div>';
+    var w = m.querySelector('.wheel'), segs = m.querySelector('.segs'), rot = 0, k = Math.floor(Math.random()*SEG);
+    function spin(to, ms, ease){ var from = rot; rot = to; return anim(w, [{transform:'rotate('+from+'deg)'},{transform:'rotate('+to+'deg)'}], {duration:ms, easing:ease}); }
+    function place(){ var cs = filler(game, SEG, pull); cs[k] = pull; segs.innerHTML = wheelSvg(cs); }
+    return (fast ? Promise.resolve(0) : startControls(m, 'SPIN')).then(function(S){
+      var chain = Promise.resolve(); if(!S) place();
+      for(var s=1;s<=S;s++) (function(s){ chain = chain.then(function(){ hint(m, 'Shuffle '+s+' of '+S); later(function(){ if(s===S) place(); else segs.innerHTML = wheelSvg(filler(game, SEG, pull)); buzz(8); }, skipped?0:430);
+        return spin(rot + 540 + rnd(0,180), 860, 'cubic-bezier(.45,0,.3,1)'); }).then(function(){ return wait(450); }); })(s);
+      return chain.then(function(){ hint(m, 'Spinning…'); m.querySelector('.wheelwrap').classList.add('live');
+        var base = Math.ceil(rot/360)*360 + 360*(fast?4:8), target = base - (k+0.5)*30 - (Math.random()*2-1)*10;
+        return spin(target, fast?3800:8600, 'cubic-bezier(.1,.7,.06,1)'); })
+        .then(function(){ buzz(22); m.querySelector('.wheelwrap').classList.remove('live'); return anim(m.querySelector('.pin'), [{transform:'scale(1)'},{transform:'scale(1.5)'},{transform:'scale(1)'}], {duration:420}); })
+        .then(function(){ return wait(280); });
+    });
   }
 
-  /* ---- confetti ---- */
-  var fxRaf = 0;
-  function confetti(tier){
-    var n = {grand:170, legendary:90, mid:28}[tier]||0; if(!n || reduce) return;
-    var cv = document.getElementById('fx'), dpr = Math.min(2, window.devicePixelRatio||1), W = cv.clientWidth, H = cv.clientHeight;
-    cv.width = W*dpr; cv.height = H*dpr; var ctx = cv.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0);
-    var cols = tier==='grand' ? ['#ffc83d','#ff9d2e','#fff3c4','#ffffff'] : tier==='legendary' ? ['#b46bff','#e0c4ff','#ffffff'] : ['#3fc7ff','#ffffff'];
-    var ps = []; for(var i=0;i<n;i++){ var a = Math.random()*Math.PI*2, s = 4+Math.random()*(tier==='grand'?13:9); ps.push({x:W/2, y:H*0.42, vx:Math.cos(a)*s, vy:Math.sin(a)*s-4, r:3+Math.random()*5, c:cols[i%cols.length], rot:Math.random()*6, vr:(Math.random()-.5)*.4, life:1}); }
-    cancelAnimationFrame(fxRaf); var last = performance.now();
-    (function frame(now){
-      var dt = Math.min(2.5, (now-last)/16.7); last = now; ctx.clearRect(0,0,W,H); var alive = 0;
-      for(var i=0;i<ps.length;i++){ var p = ps[i]; if(p.life<=0) continue; alive++; p.vy += .32*dt; p.vx *= .985; p.x += p.vx*dt; p.y += p.vy*dt; p.rot += p.vr*dt; p.life -= .0075*dt;
-        ctx.save(); ctx.globalAlpha = Math.max(0, Math.min(1, p.life*1.6)); ctx.translate(p.x,p.y); ctx.rotate(p.rot); ctx.fillStyle = p.c; ctx.fillRect(-p.r,-p.r*.5,p.r*2,p.r); ctx.restore(); }
-      if(alive) fxRaf = requestAnimationFrame(frame); else ctx.clearRect(0,0,W,H);
-    })(last);
+  /* ---- 3. Pick a card ---- */
+  var FLIPS = ['fast','slow','tease','spin','wobble'];
+  function flip(e, style){
+    var s = 'scale(1.16) ';
+    if(style==='fast') return anim(e, [{transform:s+'rotateY(0)'},{transform:s+'rotateY(180deg)'}], {duration:280, easing:'ease-in-out'});
+    if(style==='slow') return anim(e, [{transform:s+'rotateY(0)'},{transform:s+'rotateY(180deg)'}], {duration:1700, easing:'cubic-bezier(.6,0,.35,1)'});
+    if(style==='tease') return anim(e, [{transform:s+'rotateY(0)'},{transform:s+'rotateY(78deg)', offset:.28},{transform:s+'rotateY(78deg)', offset:.42},{transform:s+'rotateY(12deg)', offset:.6},{transform:s+'rotateY(12deg)', offset:.74},{transform:s+'rotateY(180deg)'}], {duration:2500, easing:'ease-in-out'});
+    if(style==='spin') return anim(e, [{transform:s+'rotateY(0)'},{transform:'scale(1.3) rotateY(900deg)'}], {duration:1500, easing:'cubic-bezier(.2,.7,.2,1)'});
+    return anim(e, [{transform:s+'rotate(0)'},{transform:s+'rotate(-7deg)'},{transform:s+'rotate(7deg)'},{transform:s+'rotate(-5deg)'},{transform:s+'rotate(5deg)'},{transform:s+'rotate(0)'}], {duration:700})
+      .then(function(){ return anim(e, [{transform:s+'rotateY(0)'},{transform:s+'rotateY(180deg)'}], {duration:430, easing:'ease-in-out'}); });
   }
-  function clearFx(){ cancelAnimationFrame(fxRaf); var cv = document.getElementById('fx'); try{ cv.getContext('2d').clearRect(0,0,cv.width,cv.height); }catch(e){} }
+  function pick(m, pull, game, fast){
+    var cs = filler(game, 9, pull);
+    m.innerHTML = '<div class="pickg">'+cs.map(function(c, i){ return '<div class="pk" data-i="'+i+'"><div class="bk"><span><img src="'+LOGO+'" alt=""></span></div><div class="ft" style="--tc:'+TC[c.tier]+'"><img alt=""></div></div>'; }).join('')+'</div><div class="hint">Tap a card</div>';
+    var els = [].slice.call(m.querySelectorAll('.pk'));
+    els.forEach(function(e, i){ anim(e, [{transform:'translateY(60px) scale(.6) rotate('+rnd(-25,25)+'deg)', opacity:0},{transform:'none', opacity:1}], {duration:420, delay:i*55, easing:'cubic-bezier(.2,.9,.3,1.25)', fill:'both'})
+      .then(function(){ if(!e.dataset.done) e.classList.add('idle'); }); e.style.animationDelay = (i*0.13)+'s'; });
+    return user(function(done){
+      els.forEach(function(e, i){ e.addEventListener('pointerdown', function(){ done(i); }); });
+      if(fast) later(function(){ done(rnd(0,8)); }, 1800);
+    }).then(function(i){
+      if(i==='abort') return;
+      buzz(14); hint(m, '');
+      var e = els[i], col = TC[pull.tier];
+      els.forEach(function(o, j){ o.dataset.done = '1'; o.classList.remove('idle'); if(j!==i){ o.querySelector('img:last-of-type'); o.querySelector('.ft img').src = cs[j].photo_url; anim(o, [{opacity:1, transform:'scale(1)'},{opacity:.3, transform:'scale(.92)'}], {duration:300}); } });
+      e.querySelector('.ft').style.setProperty('--tc', col); e.querySelector('.ft img').src = pull.photo_url; e.style.setProperty('--tc', col); e.style.zIndex = 5;
+      e.classList.add('tell');                                            // the back lights up in the tier colour first
+      return anim(e, [{transform:'scale(1)'},{transform:'scale(1.16)'}], {duration:380, easing:'cubic-bezier(.2,.9,.3,1.3)'})
+        .then(function(){ buzz([10,60,10]); return wait(fast?450:900); })
+        .then(function(){ return flip(e, fast ? 'fast' : FLIPS[rnd(0, FLIPS.length-1)]); })
+        .then(function(){ els.forEach(function(o, j){ if(j!==i) anim(o, [{transform:'scale(.92) rotateY(0)', opacity:.3},{transform:'scale(.92) rotateY(180deg)', opacity:.45}], {duration:420, delay:j*30}); }); return wait(fast?500:950); });
+    });
+  }
 
-  /* ---- the result card ---- */
+  /* ---- 4. Vault: the customer has to break it open ---- */
+  var PRESS = { floor:[1,5], mid:[4,10], legendary:[9,15], grand:[12,18] };
+  var CRACKS = ['M100 100 L84 70 L92 52 L78 30','M100 100 L128 84 L140 92 L168 70','M100 100 L112 130 L104 150 L122 176','M100 100 L70 112 L58 104 L30 124','M92 52 L108 40 L104 22','M140 92 L150 112 L172 118','M104 150 L84 160 L76 180','M58 104 L48 84 L26 80','M84 70 L62 62 L50 40','M128 84 L134 60 L156 44','M112 130 L138 140 L150 164','M70 112 L62 138 L40 150'];
+  function vault(m, pull){
+    var need = rnd(PRESS[pull.tier][0], PRESS[pull.tier][1]), n = 0, col = TC[pull.tier];
+    m.innerHTML = '<div class="vaultwrap"><div class="vault" style="--tc:'+col+'"><div class="body"></div><div class="glow"></div><div class="door"><div class="dial"><img src="'+LOGO+'" alt=""></div>'+
+      '<svg class="cracks" viewBox="0 0 200 200">'+CRACKS.map(function(d){ return '<path d="'+d+'" pathLength="1"/>'; }).join('')+'</svg></div></div></div><div class="hint">Tap the vault to break it open</div>';
+    var v = m.querySelector('.vault'), door = m.querySelector('.door'), glow = m.querySelector('.glow'), dial = m.querySelector('.dial'), paths = [].slice.call(m.querySelectorAll('.cracks path'));
+    return user(function(done){
+      v.addEventListener('pointerdown', function(ev){
+        if(n>=need) return; n++; var p = n/need, power = 4 + p*12;
+        buzz(10 + Math.round(p*30));
+        var show = Math.ceil(p*paths.length); paths.forEach(function(x, i){ if(i<show) x.classList.add('on'); });
+        glow.style.opacity = String(Math.min(.9, p*.9)); door.style.setProperty('--leak', String(p));
+        anim(v, [{transform:'translate(0,0) rotate(0)'},{transform:'translate('+(-power)+'px,'+(power/3)+'px) rotate('+(-power/6)+'deg)'},{transform:'translate('+power+'px,'+(-power/3)+'px) rotate('+(power/6)+'deg)'},{transform:'translate('+(-power/2)+'px,0)'},{transform:'translate(0,0)'}], {duration:240, fill:'none'});
+        anim(dial, [{transform:'scale(1)'},{transform:'scale(.9)'},{transform:'scale(1)'}], {duration:200, fill:'none'});
+        sparks(ev.clientX, ev.clientY, 8 + Math.round(p*16), ['#fff','#ffd75e',col]);
+        hint(m, p<.34 ? 'Keep tapping!' : p<.67 ? 'It is cracking…' : p<1 ? 'Almost there!' : '');
+        if(n>=need) done();
+      });
+    }).then(function(r){
+      if(r==='abort') return;
+      buzz([40,30,80]); var rc = v.getBoundingClientRect(); sparks(rc.left+rc.width/2, rc.top+rc.height/2, 70, ['#fff','#ffd75e',col]);
+      flash(col);
+      anim(glow, [{opacity:.9, transform:'scale(1)'},{opacity:1, transform:'scale(1.9)'}], {duration:650});
+      return anim(door, [{transform:'scale(1) rotate(0)', opacity:1},{transform:'scale(1.25) rotate(8deg) translateY(-20px)', opacity:1, offset:.3},{transform:'scale(1.9) rotate(38deg) translate(160px,260px)', opacity:0}], {duration:720, easing:'cubic-bezier(.3,0,.7,1)'})
+        .then(function(){ return wait(180); });
+    });
+  }
+
+  /* ---- particles: sparks, fireworks, gold rain (one canvas, one loop) ---- */
+  var ps = [], raf = 0, cv = null, ctx = null, CW = 0, CH = 0;
+  function fxInit(){ cv = document.getElementById('fx'); var dpr = Math.min(2, window.devicePixelRatio||1); CW = cv.clientWidth; CH = cv.clientHeight; if(cv.width!==Math.round(CW*dpr)){ cv.width = Math.round(CW*dpr); cv.height = Math.round(CH*dpr); } ctx = cv.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0); }
+  function loop(){
+    if(raf) return; var last = performance.now();
+    raf = requestAnimationFrame(function frame(now){
+      var dt = Math.min(2.5, (now-last)/16.7); last = now; ctx.clearRect(0,0,CW,CH); var alive = 0; ctx.globalCompositeOperation = 'lighter';
+      for(var i=0;i<ps.length;i++){ var p = ps[i]; if(p.life<=0) continue; alive++;
+        p.vy += p.g*dt; p.vx *= p.drag; p.vy *= p.drag; p.x += p.vx*dt; p.y += p.vy*dt; p.life -= p.decay*dt;
+        ctx.globalAlpha = Math.max(0, Math.min(1, p.life*1.5)); ctx.fillStyle = p.c;
+        if(p.rect){ ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(p.rot += p.vr*dt); ctx.fillRect(-p.r,-p.r*.45,p.r*2,p.r*.9); ctx.restore(); }
+        else { ctx.beginPath(); ctx.arc(p.x,p.y,p.r*Math.max(.3,p.life),0,6.283); ctx.fill(); } }
+      ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+      if(ps.length>900) ps = ps.filter(function(p){ return p.life>0; });
+      if(alive) raf = requestAnimationFrame(frame); else { raf = 0; ps = []; ctx.clearRect(0,0,CW,CH); }
+    });
+  }
+  function sparks(cx, cy, n, cols){ if(reduce) return; fxInit(); var r = cv.getBoundingClientRect(); cx -= r.left; cy -= r.top;
+    for(var i=0;i<n;i++){ var a = Math.random()*6.283, s = 2+Math.random()*7; ps.push({x:cx,y:cy,vx:Math.cos(a)*s,vy:Math.sin(a)*s-1.5,g:.28,drag:.97,r:1.5+Math.random()*2.2,c:cols[i%cols.length],life:1,decay:.03+Math.random()*.02}); } loop(); }
+  function firework(x, y, n, cols, power){ if(reduce) return; fxInit();
+    for(var i=0;i<n;i++){ var a = Math.random()*6.283, s = power*(.35+Math.random()*.65); ps.push({x:x,y:y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,g:.07,drag:.965,r:1.6+Math.random()*2.4,c:cols[i%cols.length],life:1,decay:.011+Math.random()*.008}); } loop(); }
+  function rain(cols, ms){ if(reduce) return; fxInit(); var end = Date.now()+ms; (function drop(){ if(Date.now()>end || !document.getElementById('stage').classList.contains('on')) return;
+    for(var i=0;i<7;i++) ps.push({x:Math.random()*CW,y:-10,vx:(Math.random()-.5)*1.5,vy:2+Math.random()*3,g:.06,drag:1,r:3+Math.random()*4,c:cols[i%cols.length],life:1,decay:.006,rect:true,rot:Math.random()*6,vr:(Math.random()-.5)*.3}); loop(); later(drop, 70); })(); }
+  function flash(col){ var s = document.getElementById('stage'), f = document.createElement('div'); f.className = 'flash'; f.style.background = 'radial-gradient(circle,#fff 0,'+col+' 45%,transparent 75%)'; s.appendChild(f);
+    f.animate([{opacity:.95},{opacity:0}], {duration:520, easing:'ease-out'}).finished.then(function(){ f.remove(); }, function(){ f.remove(); }); }
+  function clearFx(){ ps = []; if(ctx) ctx.clearRect(0,0,CW,CH); }
+
+  /* ---- the result: bigger hit = bigger show ---- */
+  function level(pull){ var l = {floor:0, mid:1, legendary:2, grand:3}[pull.tier]||0, x = pull.price_cents>0 ? pull.value_cents/pull.price_cents : 0; if(x>=20) l = Math.max(l,2); else if(x>=5) l = Math.max(l,1); return l; }
   function showResult(pull, money){
-    var r = document.getElementById('result'), big = pull.tier==='grand' || pull.tier==='legendary';
-    r.style.setProperty('--tc', TC[pull.tier]);
-    r.innerHTML = '<div class="tl">'+TL[pull.tier]+'</div><div class="card"><img src="'+esc(pull.photo_url)+'" alt=""></div><div class="nm">'+esc(pull.name||'')+'</div><div class="vl">'+money(pull.value_cents)+'</div><div class="acts"></div>';
-    r.classList.add('on'); document.getElementById('mech').style.visibility = 'hidden';
-    skipped = false; buzz(big ? [30,50,30,50,80] : 15); confetti(pull.tier);
-    anim(r.querySelector('.card'), [{transform:'scale(.25) rotateY(-180deg)', opacity:0},{transform:'scale(1.08) rotateY(8deg)', opacity:1, offset:.7},{transform:'scale(1) rotateY(0)', opacity:1}], {duration: big?900:520, easing:'cubic-bezier(.2,.9,.25,1.15)'});
-    return r.querySelector('.acts');
+    var r = document.getElementById('result'), L = level(pull), col = TC[pull.tier], st = document.getElementById('stage');
+    r.style.setProperty('--tc', col); r.className = 'result on lv'+L;
+    r.innerHTML = (L>=2 ? '<div class="banner">'+(pull.tier==='grand'?'GRAND HIT!':L===3?'HUGE HIT!':'BIG HIT!')+'</div>' : '')+'<div class="tl">'+TL[pull.tier]+'</div><div class="cardwrap">'+(L>=1?'<div class="halo"></div>':'')+'<div class="card"><img src="'+esc(pull.photo_url)+'" alt=""></div></div><div class="nm">'+esc(pull.name||'')+'</div><div class="vl">'+money(pull.value_cents)+'</div><div class="acts"></div>';
+    document.getElementById('mech').style.visibility = 'hidden';
+    skipped = false; aborted = false; fxInit();
+    var turns = [1,2,3,5][L], dur = [650,1000,1500,2300][L], card = r.querySelector('.card');
+    anim(card, [{transform:'scale(.2) rotateY('+(-360*turns)+'deg)', opacity:0},{transform:'scale(1.12) rotateY(-20deg)', opacity:1, offset:.82},{transform:'scale(1) rotateY(0)', opacity:1}], {duration:dur, easing:'cubic-bezier(.15,.75,.2,1)'});
+    var cols = pull.tier==='grand' ? ['#ffc83d','#ff9d2e','#fff3c4','#ffffff'] : pull.tier==='legendary' ? ['#c264ff','#ecd2ff','#ffffff','#ff7ad9'] : pull.tier==='mid' ? ['#2fd0ff','#c9f3ff','#ffffff'] : ['#8fa0cf','#ffffff'];
+    var bursts = [1,3,7,16][L], power = [5,7,9,11][L], count = [26,48,70,90][L];
+    buzz([[15],[20,40,20],[30,50,30,50,60],[60,40,60,40,60,40,200]][L]);
+    for(var i=0;i<bursts;i++) (function(i){ later(function(){ if(!r.classList.contains('on')) return; firework(i===0 ? CW/2 : CW*(.12+Math.random()*.76), i===0 ? CH*.4 : CH*(.1+Math.random()*.42), count, cols, power); if(L>=2) buzz(12); }, i===0 ? dur*.55 : dur*.55 + i*(L===3?330:420)); })(i);
+    if(L>=2) later(function(){ flash(col); }, dur*.5);
+    if(L===3){ later(function(){ rain(['#ffc83d','#ffe9a0','#ff9d2e','#ffffff'], 5200); anim(st, [{transform:'translate(0,0)'},{transform:'translate(-7px,4px)'},{transform:'translate(7px,-4px)'},{transform:'translate(-5px,-3px)'},{transform:'translate(5px,3px)'},{transform:'translate(0,0)'}], {duration:520, fill:'none'}); }, dur*.5); }
+    var acts = r.querySelector('.acts'); anim(acts, [{opacity:0, transform:'translateY(16px)'},{opacity:1, transform:'none'}], {duration:300, delay:Math.min(dur, 1100), fill:'both'});
+    return acts;
   }
-  function reset(){ skipped = false; running.slice().forEach(function(a){ try{ a.cancel(); }catch(e){} }); running = []; clearFx(); var r = document.getElementById('result'); r.classList.remove('on'); r.innerHTML = ''; var m = document.getElementById('mech'); m.style.visibility = ''; m.innerHTML = ''; }
+  function reset(){ skipped = false; aborted = false; userRes = null; timers.forEach(clearTimeout); timers = []; running.slice().forEach(function(a){ try{ a.cancel(); }catch(e){} }); running = []; clearFx();
+    var r = document.getElementById('result'); r.className = 'result'; r.innerHTML = ''; var m = document.getElementById('mech'); m.style.visibility = ''; m.innerHTML = '';
+    [].slice.call(document.querySelectorAll('#stage .flash')).forEach(function(f){ f.remove(); }); }
   function charge(){ reset(); document.getElementById('mech').innerHTML = '<div class="charge"></div><div class="hint">Opening…</div>'; }
 
   var MECH = { reel:reel, wheel:wheel, pick:pick, vault:vault };
   window.Reveal = {
     TC:TC, TL:TL, NAMES:{ reel:'Reel', wheel:'Wheel', pick:'Pick a Card', vault:'Vault' },
-    preload:preload, charge:charge, reset:reset, skip:skip, showResult:showResult, confetti:confetti,
+    preload:preload, charge:charge, reset:reset, skip:skip, abort:abort, showResult:showResult, firework:firework,
     play:function(kind, pull, game, fast){ reset(); var m = document.getElementById('mech'); return (MECH[kind]||reel)(m, pull, game, !!fast); }
   };
 })();

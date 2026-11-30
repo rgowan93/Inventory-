@@ -59,13 +59,18 @@ input,select{font:inherit;color:inherit}
 #toast{position:fixed;left:50%;bottom:40px;transform:translateX(-50%) translateY(20px);background:#fff;color:#0b0d14;font-weight:800;padding:11px 18px;border-radius:12px;z-index:60;opacity:0;pointer-events:none;transition:.2s;max-width:86vw;text-align:center}
 #toast.on{opacity:1;transform:translateX(-50%)}
 .sw{display:flex;align-items:center;gap:10px;padding:8px 0}.sw input{width:22px;height:22px;accent-color:var(--gold)}
+.styles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.sty{border:2px solid var(--line);border-radius:12px;padding:4px;background:var(--panel2)}.sty.on{border-color:var(--gold)}
+.sty>div{border-radius:9px;overflow:hidden}.sty small{display:block;font-size:10px;color:var(--mute);margin-top:3px;font-weight:700}
+.lnk{color:var(--gold);font-weight:800;text-decoration:underline;padding:4px 0}
 </style>
 </head>
 <body>
 <div id="app"></div>
 <div id="toast"></div>
-<script src="config.js?v=20261129a"></script>
-<script src="rips-math.js?v=20261129a"></script>
-<script src="rips-staff.js?v=20261129a"></script>
+<script src="config.js?v=20261130b"></script>
+<script src="rips-math.js?v=20261130b"></script>
+<script src="houserips/art.js?v=20261130b"></script>
+<script src="rips-staff.js?v=20261130b"></script>
 </body>
 </html>
