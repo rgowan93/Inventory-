@@ -516,5 +516,5 @@
   }
   if('serviceWorker' in navigator){ try{ navigator.serviceWorker.register('sw.js', {scope:'./'}); }catch(e){} }
   window.HR = { S:S, refresh:refresh, rpc:rpc, money:money, esc:esc, toast:toast, sheet:sheet, closeSheet:closeSheet, paint:paint, TEST:TEST };
-  var bs = document.createElement('script'); bs.src = 'battle.js?v=20261210a'; bs.onload = boot; bs.onerror = boot; document.body.appendChild(bs);   // the arena needs HR above, so it loads after this file
+  var bs = document.createElement('script'); bs.src = 'battle.js?v=20261212a'; bs.onload = boot; bs.onerror = boot; document.body.appendChild(bs);   // the arena needs HR above, so it loads after this file
 })();

@@ -137,7 +137,7 @@
         var f = '';
         if(full){ if(!B.live.full){ B.live.full = true; snd('tell'); buzz([60,40,60]); }
           f = timer(b.ready_deadline, 90000)+(m && m.ready ? '<button class="abtn" disabled>READY ✓ waiting for the others</button>' : '<button class="abtn red pulse" id="l_ready">I AM READY. PULL!</button>')+'<div class="asub" style="font-size:12px">Anyone not ready in time is refunded and their seat reopens.</div>'; }
-        else { B.live.full = false; f = (b.klass==='test' ? '<button class="abtn ghost" id="l_bots">Fill the empty seats with practice opponents (test only)</button>' : '')+'<div class="asub" style="font-size:12px">Keep this screen open. You can leave and get your buy-in back any time before the cards are pulled.</div>'; }
+        else { B.live.full = false; f = (S.me && S.me.is_test ? '<button class="abtn ghost" id="l_bots">Fill the empty seats with practice opponents (test only)</button>' : '')+'<div class="asub" style="font-size:12px">Keep this screen open. You can leave and get your buy-in back any time before the cards are pulled.</div>'; }
         el('a_foot').innerHTML = f; runTimers(el('a_foot'));
         var rb = el('l_ready'); if(rb) rb.onclick = async function(){ rb.disabled = true; snd('pick'); buzz(30); var r = await rpc('rips_battle_ready', {p_token:S.token, p_battle:B.id}); if(r && r.ok && r.battle){ B.st = r.battle; render(); } else rb.disabled = false; };
         var bb = el('l_bots'); if(bb) bb.onclick = async function(){ bb.disabled = true; await rpc('rips_battle_bots', {p_token:S.token, p_battle:B.id}); tick(); };
