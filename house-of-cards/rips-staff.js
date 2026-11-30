@@ -70,7 +70,7 @@
   /* ---------------------------------------------------------------- shell */
   function paint(){
     var d = A.data, nq = d.requests.length + d.handover.length + (d.features||[]).length, y = window.scrollY;
-    var h = '<div class="top"><h1><i>HR</i>House Rips · Staff <a href="./">‹ App</a></h1><div class="tabs">'+[['queue','Queue'],['packs','Packs'],['customers','Customers'],['settings','Settings']].map(function(t){ return '<button data-t="'+t[0]+'" class="'+(A.tab===t[0]?'on':'')+'">'+t[1]+(t[0]==='queue'&&nq?'<span class="dot">'+nq+'</span>':'')+'</button>'; }).join('')+'</div></div><div id="body"></div>';
+    var h = '<div class="top"><h1><img src="houserips/logo.svg?v=2" alt="" style="width:38px;height:38px;margin:-5px 0 -5px -5px">House Rips · Staff <a href="./">‹ App</a></h1><div class="tabs">'+[['queue','Queue'],['packs','Packs'],['customers','Customers'],['settings','Settings']].map(function(t){ return '<button data-t="'+t[0]+'" class="'+(A.tab===t[0]?'on':'')+'">'+t[1]+(t[0]==='queue'&&nq?'<span class="dot">'+nq+'</span>':'')+'</button>'; }).join('')+'</div></div><div id="body"></div>';
     app.innerHTML = h;
     app.querySelectorAll('.tabs button').forEach(function(b){ b.onclick = function(){ A.tab = b.dataset.t; A.game = null; paint(); window.scrollTo(0,0); if(A.tab==='customers') loadCusts(); }; });
     var b = document.getElementById('body');

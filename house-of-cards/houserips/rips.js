@@ -52,7 +52,7 @@
   var PLUS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M12 8v8M8 12h8"/></svg>';
   var DOTS = '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>';
   function paintGate(){
-    var h = '<div class="auth"><div class="logo">HR</div><h1>HOUSE RIPS</h1>';
+    var h = '<div class="auth"><img class="logo" src="logo.svg?v=2" alt=""><h1 class="wm">HOUSE <em>RIPS</em></h1>';
     if(S.gate==='android'){
       if(installed) h += '<p>Installed. Open <b>House Rips</b> from your home screen to play.</p>';
       else if(deferred) h += '<p>Add House Rips to your phone to play.</p><button class="cta" id="g_inst">Install House Rips</button>';
@@ -68,7 +68,7 @@
   /* ------------------------------------------------------------ auth */
   function paintAuth(mode, err){
     S.view = 'auth'; mode = mode||'in';
-    app.innerHTML = '<div class="auth"><div class="logo">HR</div><h1>HOUSE RIPS</h1><p>by House of Cards</p>'+
+    app.innerHTML = '<div class="auth"><img class="logo" src="logo.svg?v=2" alt=""><h1 class="wm">HOUSE <em>RIPS</em></h1><p>by House of Cards</p>'+
       '<div class="seg"><button data-m="in" class="'+(mode==='in'?'on':'')+'">Sign in</button><button data-m="up" class="'+(mode==='up'?'on':'')+'">Sign up</button></div>'+
       (mode==='up' ? '<label class="fld"><span>YOUR NAME</span><input id="a_name" autocomplete="name" maxlength="40"></label>' : '')+
       '<label class="fld"><span>PHONE NUMBER</span><input id="a_phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="(850) 555-0123"></label>'+
@@ -121,7 +121,7 @@
     var open = S.pulls.filter(function(p){ return p.decision==='pending'; }).length;
     var h = '';
     if(TEST) h += '<div class="testbar"><div>TEST MODE · NOT REAL MONEY <button id="t_add">+ Test money</button><button id="t_reset">Reset</button></div></div>';
-    h += '<div class="top"><div class="brand"><i>HR</i>HOUSE RIPS</div><div class="bal"><b id="balv">'+money(S.me.credits_cents)+'</b><button id="addf" aria-label="Add funds">+</button></div></div><main id="main"></main>';
+    h += '<div class="top"><div class="brand"><img src="logo.svg?v=2" alt=""><span class="wm">HOUSE <em>RIPS</em></span></div><div class="bal"><b id="balv">'+money(S.me.credits_cents)+'</b><button id="addf" aria-label="Add funds">+</button></div></div><main id="main"></main>';
     h += '<nav class="nav"><div>'+['packs','cards','refer','account'].map(function(t){ return '<button data-tab="'+t+'" class="'+(S.tab===t?'on':'')+'">'+IC[t]+(t==='packs'?'Packs':t==='cards'?'My Cards':t==='refer'?'Refer':'Account')+(t==='cards'&&open?'<span class="dot">'+open+'</span>':'')+'</button>'; }).join('')+'</div></nav>';
     var y = window.scrollY; app.innerHTML = h;
     app.querySelectorAll('.nav button').forEach(function(b){ b.onclick = function(){ S.tab = b.dataset.tab; S.game = null; S.hist = null; paint(); window.scrollTo(0,0); if(S.tab==='account') loadHist(); if(S.tab==='refer') loadRef(); }; });

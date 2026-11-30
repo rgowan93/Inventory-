@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-label="House Rips">
+  <defs>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff0a8"/><stop offset=".45" stop-color="#ffc233"/><stop offset="1" stop-color="#ff6a2b"/>
+    </linearGradient>
+    <linearGradient id="back" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#c264ff"/><stop offset="1" stop-color="#2fd0ff"/>
+    </linearGradient>
+    <linearGradient id="bolt" x1="1" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#bff4ff"/>
+    </linearGradient>
+    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="3.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <clipPath id="top"><path d="M-20-20H140V36L97 45 71 57 80 63 51 73 60 80 19 93-20 100Z"/></clipPath>
+    <clipPath id="bot"><path d="M140 36V140H-20V100L19 93 60 80 51 73 80 63 71 57 97 45Z"/></clipPath>
+    <g id="card">
+      <rect x="28" y="14" width="64" height="92" rx="10" fill="url(#gold)"/>
+      <rect x="32.5" y="18.5" width="55" height="83" rx="7" fill="none" stroke="#7a3d00" stroke-opacity=".35" stroke-width="1.5"/>
+      <g fill="#141826" transform="translate(9 0) skewX(-9)">
+        <path d="M36 41h8v15h8V41h8v38h-8V63h-8v16h-8z"/>
+        <path fill-rule="evenodd" d="M65 41h14a11.5 11.5 0 0 1 4 22.3L89 79h-9l-5-14.5h-2V79h-8zM73 47.5v10.5h5.2a5.25 5.25 0 0 0 0-10.5z"/>
+      </g>
+    </g>
+  </defs>
+  <!-- speed rays -->
+  <g stroke="#ffc233" stroke-width="2.4" stroke-linecap="round" opacity=".55">
+    <path d="M8 30l12 6M4 60h13M9 92l12-7M112 28l-11 7M116 62h-12M110 94l-11-7"/>
+  </g>
+  <g transform="rotate(-11 60 60)">
+    <!-- second card peeking out behind -->
+    <rect x="34" y="16" width="64" height="92" rx="10" fill="url(#back)" transform="rotate(15 60 60)" opacity=".95"/>
+    <!-- the ripped card: two halves pulled apart -->
+    <g clip-path="url(#top)" transform="translate(-3.5 -4.5) rotate(-3 60 60)"><use href="#card"/></g>
+    <g clip-path="url(#bot)" transform="translate(3.5 4.5) rotate(3 60 60)"><use href="#card"/></g>
+    <!-- energy tearing through -->
+    <path d="M104 37 68 55l10 6-31 12 10 7-45 17 39-9-9-7 30-11-9-7z" fill="url(#bolt)" filter="url(#glow)"/>
+  </g>
+  <!-- sparkles -->
+  <g fill="#ffffff">
+    <path d="M100 12l2.2 6.3L108.500 20.500l-6.300 2.200L100 29l-2.200-6.300L91.500 20.500l6.300-2.200z"/>
+    <path d="M18 98l1.500 4.200 4.200 1.500-4.200 1.500L18 109.400l-1.500-4.200-4.200-1.500 4.200-1.500z" opacity=".9"/>
+    <circle cx="21" cy="17" r="2"/><circle cx="104" cy="104" r="1.600"/>
+  </g>
+</svg>
