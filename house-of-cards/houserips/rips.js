@@ -127,7 +127,7 @@
     var r = await rpc('rips_state', {p_token:S.token});
     if(r && r.error==='auth'){ setToken(null); if(TEST){ app.innerHTML = '<div class="empty">Test session ended. Open "View as customer" from the staff page again.</div>'; return; } paintAuth('in'); return; }
     if(!r || !r.ok){ if(force && !S.me) app.innerHTML = '<div class="empty">'+esc((r&&r.error)||'Could not load.')+'<br><br><button class="btn" onclick="location.reload()">Try again</button></div>'; return; }
-    S.me = r.me; S.cats = r.categories; S.games = r.games; S.battle = r.battle||null; S.battleOn = !!r.battle_on; S.orders = r.orders||[]; S.gifts = r.gifts||{inbox:[], sent:[]}; S.games.forEach(function(g){ var c = S.cats.find(function(k){ return String(k.id)===String(g.category_id); }); g.category_name = c ? c.name : ''; }); S.pulls = r.pulls; S.cashtag = r.cashtag||'';
+    S.me = r.me; S.cats = r.categories; S.games = r.games; S.battle = r.battle||null; S.battleOn = !!r.battle_on; S.poolOn = !!r.pool_on; S.orders = r.orders||[]; S.gifts = r.gifts||{inbox:[], sent:[]}; S.games.forEach(function(g){ var c = S.cats.find(function(k){ return String(k.id)===String(g.category_id); }); g.category_name = c ? c.name : ''; }); S.pulls = r.pulls; S.cashtag = r.cashtag||'';
     (r.requests||[]).forEach(function(q){ var was = lastReqStatus[q.id]; if(was==='pending' && q.status!=='pending'){
       closeSheet();
       if(q.status==='denied') declined(q);
@@ -149,6 +149,7 @@
     cards:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="4" y="3" width="12" height="17" rx="2"/><path d="M8 21h10a2 2 0 002-2V7"/></svg>',
     refer:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="9" width="18" height="12" rx="2"/><path d="M3 13h18M12 9v12M12 9c-2-5-7-3-5 0M12 9c2-5 7-3 5 0"/></svg>',
     account:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>',
+    pool:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M4 13h16M12 3v2"/><circle cx="12" cy="13" r="2.2"/></svg>',
     battle:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3h3l9 9-3 3-9-9zM20 3h-3l-9 9 3 3 9-9zM7 15l-3 3M9 17l-3 3M17 15l3 3M15 17l3 3"/></svg>' };
   function paintBal(){ var b = document.getElementById('balv'); if(b && S.me) b.textContent = money(S.me.credits_cents); }
   function paint(){
@@ -158,7 +159,7 @@
     if(TEST) h += '<div class="testbar"><div><button id="t_back">'+(S.me.demo?'‹ Exit demo':'‹ Staff page')+'</button>'+(S.me.demo?'DEMO MODE · BIG HITS 10× EASIER · NOT REAL':'TEST MODE · NOT REAL MONEY')+' <button id="t_add">+ Test money</button><button id="t_reset">Reset</button></div></div>';
     else if(S.me.is_beta) h += '<div class="testbar"><div>BETA TESTER · TEST MONEY ONLY <button id="t_add">+ Test money</button></div></div>';
     h += '<div class="top"><div class="brand"><img src="logo.svg?v=2" alt=""><span class="wm">HOUSE <em>RIPS</em></span></div><div class="bal"><b id="balv">'+money(S.me.credits_cents)+'</b><button id="addf" aria-label="Add funds">+</button></div></div><main id="main"></main>';
-    h += '<nav class="nav"><div>'+(S.battleOn || TEST || S.battle ? ['packs','battle','cards','refer','account'] : ['packs','cards','refer','account']).map(function(t){ return '<button data-tab="'+t+'" class="'+(S.tab===t?'on':'')+'">'+IC[t]+(t==='packs'?'Packs':t==='battle'?'Battle':t==='cards'?'My Cards':t==='refer'?'Refer':'Account')+(t==='cards'&&open?'<span class="dot">'+open+'</span>':'')+'</button>'; }).join('')+'</div></nav>';
+    h += '<nav class="nav"><div>'+['packs'].concat(S.battleOn || TEST || S.battle ? ['battle'] : [], S.poolOn || TEST ? ['pool'] : [], ['cards','refer','account']).map(function(t){ return '<button data-tab="'+t+'" class="'+(S.tab===t?'on':'')+'">'+IC[t]+(t==='packs'?'Packs':t==='battle'?'Battle':t==='pool'?'Mystery':t==='cards'?'My Cards':t==='refer'?'Refer':'Account')+(t==='cards'&&open?'<span class="dot">'+open+'</span>':'')+'</button>'; }).join('')+'</div></nav>';
     var y = window.scrollY; app.innerHTML = h;
     app.querySelectorAll('.nav button').forEach(function(b){ b.onclick = function(){ S.tab = b.dataset.tab; S.game = null; S.hist = null; S.bulk = null; paint(); window.scrollTo(0,0); if(S.tab==='account') loadHist(); if(S.tab==='refer') loadRef(); }; });
     document.getElementById('addf').onclick = S.me.is_beta ? testAdd : openAddFunds;
@@ -167,6 +168,7 @@
     var m = document.getElementById('main');
     if(S.tab==='packs'){ if(S.game && game(S.game)) paintGame(m, game(S.game)); else { S.game = null; paintPacks(m); } }
     else if(S.tab==='battle' && window.HRBattle) HRBattle.home(m);
+    else if(S.tab==='pool' && window.HRPool) HRPool.home(m);
     else if(S.tab==='cards') paintCards(m); else if(S.tab==='refer') paintRefer(m); else paintAccount(m);
     window.scrollTo(0, y);
   }
@@ -564,5 +566,5 @@
   if('serviceWorker' in navigator){ try{ navigator.serviceWorker.register('sw.js', {scope:'./'}); }catch(e){} }
   window.HR = { S:S, refresh:refresh, rpc:rpc, fn:fn, money:money, esc:esc, toast:toast, sheet:sheet, closeSheet:closeSheet, paint:paint, TEST:TEST, cardPhoto:cardPhoto, showWaiting:showWaiting,
     openGame:function(id){ S.tab = 'packs'; S.game = id; S.qty = 1; S.rv = null; S.flt = 'all'; S.enter = true; paint(); window.scrollTo(0, 0); } };
-  var nl = 0; ['rip.js?v=20261214a', 'battle.js?v=20261214a', 'extras.js?v=20261214a'].forEach(function(u){ var sc = document.createElement('script'); sc.src = u; sc.onload = sc.onerror = function(){ if(++nl===3){ if(window.HRX) HRX.init().then(boot, boot); else boot(); } }; document.body.appendChild(sc); });   // the arena needs HR above, so it loads after this file
+  var nl = 0; ['rip.js?v=20261215a', 'battle.js?v=20261215a', 'extras.js?v=20261215a', 'pool.js?v=20261215a'].forEach(function(u){ var sc = document.createElement('script'); sc.src = u; sc.onload = sc.onerror = function(){ if(++nl===4){ if(window.HRX) HRX.init().then(boot, boot); else boot(); } }; document.body.appendChild(sc); });   // the arena needs HR above, so it loads after this file
 })();

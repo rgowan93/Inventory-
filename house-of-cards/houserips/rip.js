@@ -149,5 +149,5 @@
       })().catch(function(e){ console.error(e); finish('home'); });
     });
   }
-  window.HRRip = { play:play };
+  window.HRRip = { play:play, hand:handHtml };
 })();

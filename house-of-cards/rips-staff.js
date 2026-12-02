@@ -10,7 +10,7 @@
   var REVEALS = [['reel','Reel'],['wheel','Wheel'],['pick','Pick a Card'],['vault','Vault'],['rip','Rip']];
   var A = { cred:null, tab:'queue', data:null, game:null, sig:'', busy:false, custs:null, custQ:'', seen:{}, seenF:{} };
   try{ A.cred = JSON.parse(localStorage.getItem('hoc_savedstaff')||'null'); }catch(e){}
-  if(/^#(queue|packs|customers|ads|settings)$/.test(location.hash)) A.tab = location.hash.slice(1);   // e.g. coming back from "View as customer"
+  if(/^#(queue|packs|pool|customers|ads|settings)$/.test(location.hash)) A.tab = location.hash.slice(1);   // e.g. coming back from "View as customer"
 
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
   function money(c){ c = Math.round(Number(c)||0); var n = Math.abs(c); return (c<0?'-':'')+'$'+Math.floor(n/100).toLocaleString('en-US')+'.'+String(n%100).padStart(2,'0'); }
@@ -59,7 +59,7 @@
     if(A.data && ff.length) toast('New feature request from '+ff[0].customer);
     A.data = r;
     var sig = JSON.stringify(r), typing = document.activeElement && /INPUT|SELECT/.test(document.activeElement.tagName) && app.contains(document.activeElement);
-    if(force || (sig!==A.sig && !A.busy && !typing && !A.sliding && A.tab!=='ads')){ A.sig = sig; paint(); }
+    if(force || (sig!==A.sig && !A.busy && !typing && !A.sliding && A.tab!=='ads' && A.tab!=='pool')){ A.sig = sig; paint(); }
     schedule();
   }
   function schedule(){ clearTimeout(timer); timer = setTimeout(function(){ if(document.hidden) schedule(); else load(false); }, 4000); }
@@ -73,11 +73,11 @@
   /* ---------------------------------------------------------------- shell */
   function paint(){
     var d = A.data, nq = d.requests.length + d.handover.length + (d.features||[]).length + (d.ship_orders||[]).filter(function(o){ return o.status==='pending_shipment'; }).length, y = window.scrollY;
-    var h = '<div class="top"><h1><img src="houserips/logo.svg?v=2" alt="" style="width:38px;height:38px;margin:-5px 0 -5px -5px">House Rips · Staff <a href="./">‹ App</a></h1><div class="tabs">'+[['queue','Queue'],['packs','Packs'],['customers','Customers'],['ads','Ads'],['settings','Settings']].map(function(t){ return '<button data-t="'+t[0]+'" class="'+(A.tab===t[0]?'on':'')+'">'+t[1]+(t[0]==='queue'&&nq?'<span class="dot">'+nq+'</span>':'')+'</button>'; }).join('')+'</div></div><div id="body"></div>';
+    var h = '<div class="top"><h1><img src="houserips/logo.svg?v=2" alt="" style="width:38px;height:38px;margin:-5px 0 -5px -5px">House Rips · Staff <a href="./">‹ App</a></h1><div class="tabs">'+[['queue','Queue'],['packs','Packs'],['pool','Pool'],['customers','People'],['ads','Ads'],['settings','Settings']].map(function(t){ return '<button data-t="'+t[0]+'" class="'+(A.tab===t[0]?'on':'')+'">'+t[1]+(t[0]==='queue'&&nq?'<span class="dot">'+nq+'</span>':'')+'</button>'; }).join('')+'</div></div><div id="body"></div>';
     app.innerHTML = h;
-    app.querySelectorAll('.tabs button').forEach(function(b){ b.onclick = function(){ A.tab = b.dataset.t; A.game = null; paint(); window.scrollTo(0,0); if(A.tab==='customers') loadCusts(); if(A.tab==='ads') loadAds(); }; });
+    app.querySelectorAll('.tabs button').forEach(function(b){ b.onclick = function(){ A.tab = b.dataset.t; A.game = null; paint(); window.scrollTo(0,0); if(A.tab==='customers') loadCusts(); if(A.tab==='ads') loadAds(); if(A.tab==='pool') loadPool(); }; });
     var b = document.getElementById('body');
-    if(A.tab==='queue') paintQueue(b); else if(A.tab==='packs'){ if(A.game && game(A.game)) paintBuilder(b, game(A.game)); else paintPacks(b); } else if(A.tab==='customers') paintCusts(b); else if(A.tab==='ads') paintAds(b); else paintSettings(b);
+    if(A.tab==='queue') paintQueue(b); else if(A.tab==='packs'){ if(A.game && game(A.game)) paintBuilder(b, game(A.game)); else paintPacks(b); } else if(A.tab==='customers') paintCusts(b); else if(A.tab==='ads') paintAds(b); else if(A.tab==='pool') paintPool(b); else paintSettings(b);
     window.scrollTo(0, y);
   }
 
@@ -347,6 +347,42 @@
   }
 
   /* ---------------------------------------------------------------- settings */
+  /* ---------------------------------------------------------------- mystery pool */
+  var PKIND = [['single','Single'],['sealed','Sealed'],['slab','Slab'],['plush','Plush'],['merch','Merch']], PTIERS = [500,1000,2500,5000,10000]; (function(){ for(var v = 15000; v<=100000; v += 5000) PTIERS.push(v); })();
+  function poolPct(t){ var r = (A.pool && A.pool.rates)||{}; return r[t]!==undefined ? r[t] : t<=500 ? 60 : t<=1000 ? 65 : t<=2500 ? 70 : t<=5000 ? 75 : t<=10000 ? 80 : 85; }
+  async function loadPool(){ var r = await rpc('rips_staff_pool'); A.poolErr = !(r && r.ok); A.pool = r && r.ok ? r : null; if(A.tab==='pool' && !A.busy) paint(); }
+  function paintPool(b){
+    if(A.poolErr){ b.innerHTML = '<div class="sec"><div class="empty">Mystery Pool is not switched on yet (run the newest database update).</div></div>'; return; }
+    if(!A.pool){ b.innerHTML = '<div class="empty">Loading…</div>'; return; }
+    var cats = A.data.categories.filter(function(c){ return c.active; }); if(!A.poolCat || !cats.some(function(c){ return c.id===A.poolCat; })) A.poolCat = cats.length ? cats[0].id : null;
+    var mine = A.pool.prizes.filter(function(z){ return z.category_id===A.poolCat; }), stat = A.pool.stats.find(function(x){ return x.category_id===A.poolCat; }), tiers = [];
+    mine.forEach(function(z){ if(tiers.indexOf(z.tier_cents)<0) tiers.push(z.tier_cents); }); tiers.sort(function(a, c){ return a-c; });
+    var h = '<div class="sec"><h2>Mystery Pool</h2><p class="note" style="margin-top:0">Load prizes into a price tier. A customer pays the tier price, plays the crane and wins one prize from that tier. Lower-value prizes come up more often. Each prize can be sold back for the tier\'s percentage, kept, or shipped.</p><div class="chips" style="margin:0 0 10px">'+cats.map(function(c){ return '<button class="chip '+(c.id===A.poolCat?'on':'')+'" data-pcat="'+c.id+'">'+esc(c.name)+'</button>'; }).join('')+'</div><button class="btn gold" id="pl_add" style="width:100%">+ Add a prize</button>'+
+      (stat ? '<div class="kpis" style="margin-top:12px"><div class="kpi"><b>'+stat.plays+'</b><small>Plays</small></div><div class="kpi"><b>'+money(stat.sales_cents)+'</b><small>Sales</small></div><div class="kpi"><b>'+money(Number(stat.sales_cents)-Number(stat.payout_cents))+'</b><small>Profit so far</small></div></div>' : '')+'</div>';
+    if(!tiers.length) h += '<div class="sec"><div class="empty">No prizes in this category yet.</div></div>';
+    tiers.forEach(function(t){ var L = mine.filter(function(z){ return z.tier_cents===t; }), live = L.filter(function(z){ return z.qty>0; }), inv = live.reduce(function(a, z){ return a+1/z.value_cents; }, 0), ev = live.length ? live.length/inv : 0, pct = poolPct(t);
+      h += '<div class="sec"><h2>'+money(t).replace(/\.00$/, '')+' tier · '+live.length+' prize'+(live.length===1?'':'s')+' in play</h2>'+(live.length ? '<div class="note" style="margin-bottom:8px">Average prize per play: <b style="color:'+(ev>t?'var(--bad)':'var(--ink)')+'">'+money(Math.round(ev))+'</b> ('+Math.round(ev/t*100)+'% of the price).'+(ev>t?' <b style="color:var(--bad)">This tier pays out more than it costs. Add lower-value prizes or move the big ones up a tier.</b>':' If every prize were sold back you would keep about '+Math.max(0, Math.round((1-ev*pct/100/t)*100))+'%.')+'</div>' : '<div class="note" style="margin-bottom:8px;color:var(--gold)">Nothing in stock, so customers do not see this tier.</div>')+
+        '<div class="row" style="margin-bottom:6px"><span class="note grow">Sell-back for this tier</span><input data-rate="'+t+'" inputmode="numeric" value="'+pct+'" style="width:70px;padding:9px;border-radius:10px;background:var(--panel2);border:1px solid var(--line);text-align:center"><b>%</b><button class="btn sm" data-ratego="'+t+'">Save</button></div>'+
+        L.map(function(z){ return '<div class="li"><div class="ph" style="width:54px;height:54px">'+img(z.photo_url)+'</div><div class="grow"><b>'+esc(z.name)+'</b> <span class="pill st">'+esc(z.kind)+'</span><br><small>Worth '+money(z.value_cents)+' · sells back for '+money(Math.floor(z.value_cents*pct/100))+' · '+(z.qty>0?z.qty+' in stock':'<span style="color:var(--bad)">out of stock</span>')+' · won '+z.won+'</small></div><button class="btn sm" data-pz="'+z.id+'">Edit</button></div>'; }).join('')+'</div>'; });
+    b.innerHTML = h;
+    b.querySelectorAll('[data-pcat]').forEach(function(x){ x.onclick = function(){ A.poolCat = Number(x.dataset.pcat); paint(); }; });
+    document.getElementById('pl_add').onclick = function(){ prizeForm(null); };
+    b.querySelectorAll('[data-pz]').forEach(function(x){ x.onclick = function(){ prizeForm(A.pool.prizes.find(function(z){ return String(z.id)===x.dataset.pz; })); }; });
+    b.querySelectorAll('[data-ratego]').forEach(function(x){ x.onclick = async function(){ var v = parseInt(b.querySelector('[data-rate="'+x.dataset.ratego+'"]').value, 10); var r = await rpc('rips_staff_pool_rate', {p_tier:Number(x.dataset.ratego), p_pct:v}); toast(r && r.ok ? 'Sell-back saved' : ((r&&r.error)||'Failed')); loadPool(); }; });
+  }
+  function prizeForm(z){
+    var st = { photo:z?z.photo_url:'', kind:z?z.kind:'single' };
+    var m = modal('<h3>'+(z?'Edit prize':'Add a prize')+'</h3><div class="row" style="align-items:flex-start;margin-bottom:10px"><button class="art" id="pz_ph">'+(st.photo?'<img src="'+esc(st.photo)+'">':'Tap to add a photo')+'</button><div class="grow"><label class="fld"><span>NAME</span><input id="pz_name" maxlength="80" value="'+esc(z?z.name:'')+'" placeholder="Booster bundle, plush, slab…"></label></div></div>'+
+      '<div class="note">WHAT IS IT?</div><div class="chips" id="pz_kinds">'+PKIND.map(function(k){ return '<button class="chip '+(st.kind===k[0]?'on':'')+'" data-kd="'+k[0]+'">'+k[1]+'</button>'; }).join('')+'</div>'+
+      '<div class="three"><label class="fld"><span>WORTH ($)</span><input id="pz_val" inputmode="decimal" value="'+(z?(z.value_cents/100).toFixed(2):'')+'"></label><label class="fld"><span>TIER</span><select id="pz_tier">'+PTIERS.map(function(t){ return '<option value="'+t+'"'+(z&&z.tier_cents===t?' selected':'')+'>'+money(t).replace(/\.00$/, '')+'</option>'; }).join('')+'</select></label><label class="fld"><span>IN STOCK</span><input id="pz_qty" inputmode="numeric" value="'+(z?z.qty:1)+'"></label></div>'+
+      '<p class="note">Stock counts down as the prize is won and goes back up if it is sold back. At 0 it leaves the pool.</p><div class="row">'+(z?'<button class="btn bad" id="pz_del">Remove</button>':'')+'<button class="btn grow" id="pz_no">Cancel</button><button class="btn gold grow" id="pz_go">Save</button></div>');
+    m.querySelector('#pz_no').onclick = closeModal;
+    m.querySelectorAll('[data-kd]').forEach(function(x){ x.onclick = function(){ st.kind = x.dataset.kd; m.querySelectorAll('[data-kd]').forEach(function(y){ y.classList.toggle('on', y===x); }); }; });
+    m.querySelector('#pz_ph').onclick = async function(){ var f = await pickFile(false); if(!f) return; this.textContent = 'Uploading…'; var u = await upload(f, 1280); if(u){ st.photo = u; this.innerHTML = '<img src="'+esc(u)+'">'; } else this.textContent = 'Tap to add a photo'; };
+    m.querySelector('#pz_go').onclick = async function(){ this.disabled = true; var r = await rpc('rips_staff_prize_save', {p_prize:{ id:z?z.id:null, category_id:A.poolCat, tier_cents:Number(m.querySelector('#pz_tier').value), name:m.querySelector('#pz_name').value, photo_url:st.photo, kind:st.kind, value_cents:cents(m.querySelector('#pz_val').value), qty:parseInt(m.querySelector('#pz_qty').value, 10)||0 }});
+      if(r && r.ok){ closeModal(); toast('Prize saved'); loadPool(); } else { this.disabled = false; toast((r&&r.error)||'Failed'); } };
+    var dl = m.querySelector('#pz_del'); if(dl) dl.onclick = async function(){ if(!confirm('Remove "'+z.name+'" from the pool?')) return; await rpc('rips_staff_prize_delete', {p_id:z.id}); closeModal(); toast('Removed'); loadPool(); };
+  }
   /* ---------------------------------------------------------------- advertisements */
   var SHARE_TEXT = 'Rip packs at House Rips! Refer friends and earn credits.', SHARE_LINK = 'https://houseofcardsftwalton.com/houserips/';
   function adUrl(u){ try{ return new URL(u, location.href).href; }catch(e){ return u; } }
@@ -473,6 +509,6 @@
   }
 
   if(!A.cred || !A.cred.u || !A.cred.pw) noAccess('Sign in to the staff area in the House of Cards app on this device, then come back.');
-  else { app.innerHTML = '<div class="empty" style="padding-top:80px">Loading…</div>'; load(true); sendReminders(); if(A.tab==='ads') loadAds(); }   // backup trigger in case the daily job did not run
+  else { app.innerHTML = '<div class="empty" style="padding-top:80px">Loading…</div>'; load(true); sendReminders(); if(A.tab==='ads') loadAds(); if(A.tab==='pool') loadPool(); }   // backup trigger in case the daily job did not run
   window.HRS = { A:A, load:load };
 })();
