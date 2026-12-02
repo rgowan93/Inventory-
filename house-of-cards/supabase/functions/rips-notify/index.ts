@@ -30,8 +30,9 @@ Deno.serve(async (req: Request) => {
   const { data: subs } = await admin.from("push_subscriptions").select("endpoint,p256dh,auth").eq("audience", "staff");
   if (!subs || !subs.length) return json({ ok: true, sent: 0 });
   try { webpush.setVapidDetails(Deno.env.get("VAPID_SUBJECT") || "mailto:staff@houseofcardsftwalton.com", pub, priv); } catch { return json({ ok: true, sent: 0 }); }
-  const title = info.kind === "add" ? "House Rips: add funds " + money(info.amount_cents) : "House Rips: cash out " + money(info.amount_cents);
-  const text = info.kind === "add"
+  const title = info.kind === "ship" ? "House Rips: shipping payment " + money(info.amount_cents) : info.kind === "add" ? "House Rips: add funds " + money(info.amount_cents) : "House Rips: cash out " + money(info.amount_cents);
+  const text = info.kind === "ship" ? info.name + " is paying shipping by Cash App to have cards mailed. Check the money arrived, then confirm."
+    : info.kind === "add"
     ? info.name + " says they " + (info.via === "cashapp" ? "sent it by Cash App" : "are paying at the table") + ". Check the money arrived, then confirm."
     : info.name + " wants to cash out at the table.";
   const payload = JSON.stringify({ title, body: text, url: "./rips-staff.html#queue" });

@@ -72,8 +72,9 @@
 
   /* ------------------------------------------------------------ auth */
   function paintAuth(mode, err){
-    var beta = pref('hr_beta')||''; S.view = 'auth'; mode = mode||(beta?'up':'in');
+    var beta = pref('hr_beta')||''; S.view = 'auth'; mode = mode||(beta || (window.HRX && HRX.X.peek) ? 'up' : 'in');
     app.innerHTML = '<div class="auth"><img class="logo" src="logo.svg?v=2" alt=""><h1 class="wm">HOUSE <em>RIPS</em></h1><p>by House of Cards</p>'+
+      (window.HRX ? HRX.authBanner() : '')+
       (beta ? '<div class="wait" style="border-color:var(--gold);text-align:left"><div><b>You are invited to beta test House Rips</b><br><small style="color:var(--mute)">Sign up below. You get test money to open packs with. Nothing is real money, and cards are not handed out during testing.</small></div></div>' : '')+
       '<div class="seg"><button data-m="in" class="'+(mode==='in'?'on':'')+'">Sign in</button><button data-m="up" class="'+(mode==='up'?'on':'')+'">Sign up</button></div>'+
       (mode==='up' ? '<label class="fld"><span>YOUR NAME</span><input id="a_name" autocomplete="name" maxlength="40"></label>' : '')+
@@ -126,16 +127,17 @@
     var r = await rpc('rips_state', {p_token:S.token});
     if(r && r.error==='auth'){ setToken(null); if(TEST){ app.innerHTML = '<div class="empty">Test session ended. Open "View as customer" from the staff page again.</div>'; return; } paintAuth('in'); return; }
     if(!r || !r.ok){ if(force && !S.me) app.innerHTML = '<div class="empty">'+esc((r&&r.error)||'Could not load.')+'<br><br><button class="btn" onclick="location.reload()">Try again</button></div>'; return; }
-    S.me = r.me; S.cats = r.categories; S.games = r.games; S.battle = r.battle||null; S.battleOn = !!r.battle_on; S.games.forEach(function(g){ var c = S.cats.find(function(k){ return String(k.id)===String(g.category_id); }); g.category_name = c ? c.name : ''; }); S.pulls = r.pulls; S.cashtag = r.cashtag||'';
+    S.me = r.me; S.cats = r.categories; S.games = r.games; S.battle = r.battle||null; S.battleOn = !!r.battle_on; S.orders = r.orders||[]; S.gifts = r.gifts||{inbox:[], sent:[]}; S.games.forEach(function(g){ var c = S.cats.find(function(k){ return String(k.id)===String(g.category_id); }); g.category_name = c ? c.name : ''; }); S.pulls = r.pulls; S.cashtag = r.cashtag||'';
     (r.requests||[]).forEach(function(q){ var was = lastReqStatus[q.id]; if(was==='pending' && q.status!=='pending'){
       closeSheet();
       if(q.status==='denied') declined(q);
-      else toast(q.status==='accepted' ? (q.kind==='add' ? money(q.amount_cents)+' added to your credits' : 'Cash out approved: '+money(q.amount_cents - q.fee_cents)) : 'Request cancelled');
+      else toast(q.status==='accepted' ? (q.kind==='ship' ? 'Shipping paid. Your order is pending shipment.' : q.kind==='add' ? money(q.amount_cents)+' added to your credits' : 'Cash out approved: '+money(q.amount_cents - q.fee_cents)) : 'Request cancelled');
       } lastReqStatus[q.id] = q.status; });
     S.requests = r.requests||[];
     var sig = JSON.stringify([r.me, r.categories, r.games, r.pulls, r.requests]);
     if(force || sig!==S.sig){ S.sig = sig; if(!S.busy) paint(); else paintBal(); }
-    if(window.HRBattle) HRBattle.notice(S.battle);          // a full lobby pulls the player into the arena from any tab
+    if(window.HRBattle) HRBattle.notice(S.battle);
+    if(window.HRX) HRX.afterAuth();          // a full lobby pulls the player into the arena from any tab
     schedule();
   }
   function pendingReq(){ return S.requests.find(function(q){ return q.status==='pending'; }); }
@@ -171,13 +173,14 @@
 
   /* ------------------------------------------------------------ packs */
   function paintPacks(m){
+    var gb = window.HRX ? HRX.inboxHtml() : '';
     var gs = S.games.filter(function(g){ return S.cat==null || String(g.category_id)===String(S.cat); });
-    var h = '<div class="chips"><button class="chip '+(S.cat==null?'on':'')+'" data-cat="">All</button>'+S.cats.map(function(c){ return '<button class="chip '+(String(S.cat)===String(c.id)?'on':'')+'" data-cat="'+c.id+'">'+esc(c.name)+'</button>'; }).join('')+'</div>';
+    var h = gb+'<div class="chips"><button class="chip '+(S.cat==null?'on':'')+'" data-cat="">All</button>'+S.cats.map(function(c){ return '<button class="chip '+(String(S.cat)===String(c.id)?'on':'')+'" data-cat="'+c.id+'">'+esc(c.name)+'</button>'; }).join('')+'</div>';
     if(!gs.length) h += '<div class="empty">No packs here yet. Check back at the next show.</div>';
     else h += '<div class="grid">'+gs.map(function(g){
       var top = g.cards.filter(function(c){ return c.qty>0; })[0], o = oddsOf(g);
       return '<button class="pack" data-g="'+g.id+'">'+(g.status!=='live'?'<span class="tag">'+esc(g.status.toUpperCase())+'</span>':(o.n<=0?'<span class="tag">SOLD OUT</span>':''))+'<div class="art">'+HRArt.html(g.art_url, g.art_style)+'</div><h3>'+esc(g.name)+'</h3><span class="price">'+money(g.price_cents)+'</span>'+(top?'<div class="top1">Top hit '+money(top.value_cents)+'</div>':'')+'</button>'; }).join('')+'</div>';
-    m.innerHTML = h;
+    m.innerHTML = h; if(window.HRX) HRX.wireInbox(m);
     m.querySelectorAll('.chip').forEach(function(b){ b.onclick = function(){ S.cat = b.dataset.cat===''?null:b.dataset.cat; paint(); }; });
     m.querySelectorAll('.pack').forEach(function(b){ b.onclick = function(){
       if(b.dataset.go) return; b.dataset.go = '1';
@@ -188,10 +191,12 @@
   }
   function paintGame(m, g){
     var o = oddsOf(g), revs = (g.reveals||['reel']).filter(function(k){ return k!=='instant'; }).concat(['instant']), rv = revs.indexOf(S.rv)>=0 ? S.rv : null;   // nothing chosen until the customer picks
-    var maxQ = o.n>0 ? 10 : 0, qtys = [1,3,5,10].filter(function(q){ return q<=Math.max(1,maxQ); }); if(S.qty>maxQ) S.qty = Math.max(1, qtys[qtys.length-1]||1);
-    var total = g.price_cents*S.qty, can = o.n>0 && S.me.credits_cents>=total;
+    var maxQ = o.n>0 ? 50 : 0, gift = window.HRX ? HRX.giftFor(g) : null; if(S.qty>maxQ) S.qty = Math.max(1, maxQ); if(S.qty<1) S.qty = 1; if(gift) S.qty = 1;
+    var total = gift ? 0 : g.price_cents*S.qty, can = o.n>0 && S.me.credits_cents>=total;
     var h = '<button class="back" id="g_back">‹ All packs</button><div class="hero"><div class="art" id="g_art" role="button" aria-label="Zoom in">'+HRArt.html(g.art_url, g.art_style)+'</div><div><h1>'+esc(g.name)+'</h1><div class="p">'+money(g.price_cents)+'</div><small>'+Number(g.opened).toLocaleString()+' opened · '+g.cards.filter(function(c){ return c.qty>0; }).length+' cards in the pool</small></div></div>';
     h += '<div class="sec'+(rv?'':' need')+'" id="g_how"><h2>How do you want to open it?</h2><div class="opts">'+revs.map(function(k){ return '<button class="opt '+(k===rv?'on':'')+'" data-rv="'+k+'">'+Reveal.nameFor(k, g)+'</button>'; }).join('')+'</div></div>';
+    h += gift ? '<div class="giftbar" style="cursor:default"><span style="font-size:26px">🎁</span><span style="flex:1;text-align:left"><b>'+esc(gift.from)+' sent you this pack</b><br><small>Choose how to open it. It is free and the card is yours.</small></span></div>'
+      : '<div class="sec"><h2>How many?</h2><div class="stepper"><button id="q_minus" aria-label="One fewer"'+(S.qty<=1?' disabled':'')+'>−</button><div><b id="q_n">'+S.qty+'</b><span>'+(S.qty===1?'pack':'packs')+'</span><small>'+money(total)+'</small></div><button id="q_plus" aria-label="One more"'+(S.qty>=maxQ?' disabled':'')+'>+</button></div><div class="qjump">'+[1,5,10,25,50].map(function(q){ return '<button data-q="'+q+'" class="'+(q===S.qty?'on':'')+'">'+q+'</button>'; }).join('')+'</div></div>';
     h += '<div class="sec" id="g_hits" style="display:none"><h2>Recent hits</h2><div class="hits" id="g_hitrow"></div></div>';
     var have = TIERS.filter(function(t){ return g.cards.some(function(c){ return c.tier===t; }); }), flt = have.indexOf(S.flt)>=0 ? S.flt : 'all';
     var shown = g.cards.filter(function(c){ return flt==='all' || c.tier===flt; });
@@ -202,9 +207,9 @@
       return '<div class="cd'+(out?' out':'')+'" style="--tc:'+TC[c.tier]+'"><div class="ph" data-z="'+ci+'" role="button" aria-label="Zoom in">'+cardPhoto(c.photo_url)+'<span class="zm">'+ZOOM+'</span><span class="od">'+Reveal.gem(c.tier, 13)+(out ? (c.tier==='grand'?'Restocking':'Out') : pct(o.card(c)))+'</span></div>'+(c.name?'<div class="cn">'+esc(c.name)+'</div>':'')+'<b class="cv">'+money(c.value_cents)+'</b></div>'; }).join('')+'</div>'+
       '<div class="since">'+have.map(function(t){ return '<span style="--tc:'+TC[t]+'">'+Reveal.gem(t, 13)+' '+Number(g.since[t]||0).toLocaleString()+(Number(g.since[t]||0)===1?' pack':' packs')+' since last hit</span>'; }).join('')+'</div>'+
       (o.gq>0 ? '<p style="font-size:12px;color:var(--mute);margin:10px 0 0">Chances are live and change as the pack is played. The top gem moves between 0.001% and 0.5%.</p>' : '')+'</div>';
-    h += '<div class="sec"><h2>How many?</h2><div class="opts">'+qtys.map(function(q){ return '<button class="opt '+(q===S.qty?'on':'')+'" data-q="'+q+'">'+q+'</button>'; }).join('')+'</div></div>';
+    if(!gift && g.status==='live' && !S.me.is_beta) h += '<button class="btn" id="g_send" style="width:100%;margin-bottom:12px;border-color:var(--gold);color:var(--gold)">🎁 Send this pack to a friend</button>';
     h += '<div class="sec" style="font-size:12px;color:var(--mute)"><h2>Fair play</h2>Every pull is decided on our server from a locked seed before the animation starts. Seed fingerprint: <span style="word-break:break-all;color:var(--ink)">'+esc(g.seed_hash)+'</span></div><div style="height:70px"></div>';
-    h += '<div class="buybar"><div><button class="cta" id="g_buy" '+(o.n>0?'':'disabled')+'>'+(o.n<=0?'Sold out':!rv?'Choose how to open it':can?'Buy now · '+money(total):'Add funds · need '+money(total))+'</button></div></div>';
+    h += '<div class="buybar"><div><button class="cta" id="g_buy" '+(o.n>0?'':'disabled')+'>'+(o.n<=0?'Sold out':!rv?'Choose how to open it':gift?'Open my gift pack · FREE':can?'Buy '+S.qty+(S.qty===1?' pack':' packs')+' · '+money(total):'Add funds · need '+money(total))+'</button></div></div>';
     m.innerHTML = h;
     paintHits(g); if(!S.hits || S.hits.g!==g.id) loadHits(g, false);
     if(S.enter){ S.enter = false; var hp = m.querySelector('#g_art .pa'); if(hp) hp.classList.add('enter'); }     // the card rises into place when the pack page opens
@@ -214,9 +219,12 @@
     var ga = document.getElementById('g_art'); if(ga && g.art_url) ga.onclick = function(){ openZoom([{ url:g.art_url, cap:g.name, sub:money(g.price_cents)+' a pack' }], 0); };
     m.querySelectorAll('[data-flt]').forEach(function(b){ b.onclick = function(){ S.flt = b.dataset.flt; paint(); }; });
     m.querySelectorAll('[data-q]').forEach(function(b){ b.onclick = function(){ Reveal.unlock(); Reveal.Snd.click(); S.qty = Number(b.dataset.q); paint(); }; });
+    var qm = document.getElementById('q_minus'), qp = document.getElementById('q_plus'); if(qm) qm.onclick = function(){ Reveal.unlock(); Reveal.Snd.click(); S.qty = Math.max(1, S.qty-1); paint(); }; if(qp) qp.onclick = function(){ Reveal.unlock(); Reveal.Snd.click(); S.qty = Math.min(maxQ, S.qty+1); paint(); };
+    var gs = document.getElementById('g_send'); if(gs) gs.onclick = function(){ HRX.sendPack(g); };
     document.getElementById('g_buy').onclick = function(){
       if(!rv){ toast('Choose how you want to open it first'); var hw = document.getElementById('g_how'); hw.scrollIntoView({behavior:'smooth', block:'center'}); hw.classList.remove('nudge'); void hw.offsetWidth; hw.classList.add('nudge'); return; }
-      if(!can){ openAddFunds(); return; } buy(g, S.qty, rv); };
+      if(gift){ buy(g, 1, rv, gift.id); return; }
+      if(!can){ if(S.me.is_beta || TEST) testAdd(); else openAddFunds(); return; } buy(g, S.qty, rv); };
   }
 
   /* ------------------------------------------------------------ zoom viewer
@@ -277,12 +285,13 @@
     var mo = document.getElementById('g_hitmore'); if(mo) mo.onclick = function(){ loadHits(g, true); };
     row.onscroll = function(){ if(!H.end && row.scrollLeft+row.clientWidth > row.scrollWidth-160) loadHits(g, true); };
   }
-  async function buy(g, qty, kind){
+  async function buy(g, qty, kind, giftId){
     if(S.busy) return; S.busy = true;
     stage.classList.add('on'); skipBtn.hidden = true; countEl.textContent = ''; Reveal.charge();
     var pre = Reveal.preload(g.cards.map(function(c){ return c.photo_url; }));
-    var r = await rpc('rips_buy', {p_token:S.token, p_game:g.id, p_qty:qty, p_client_seed:clientSeed()});
+    var r = giftId ? await rpc('rips_gift_open', {p_token:S.token, p_gift:giftId, p_client_seed:clientSeed()}) : await rpc('rips_buy', {p_token:S.token, p_game:g.id, p_qty:qty, p_client_seed:clientSeed()});
     if(!r || !r.ok){ endStage(); toast((r && r.error) || 'Could not buy. You were not charged.'); refresh(true); return; }
+    if(giftId && S.gifts) S.gifts.inbox = S.gifts.inbox.filter(function(f){ return f.id!==giftId; });
     S.me.credits_cents = r.credits_cents; paintBal();
     if(r.game){ var i = S.games.findIndex(function(x){ return String(x.id)===String(g.id); }); if(i>=0) S.games[i] = r.game; }
     if(r.bought<qty) toast('Only '+r.bought+' left, so you were charged for '+r.bought+'.');
@@ -293,7 +302,7 @@
     if(out==='again') ripAgain(g);
   }
   function ripAgain(g0){
-    var g = game(g0.id)||g0, s = sheet('<h2>Rip again · '+esc(g.name)+'</h2><p>How many packs this time?</p><div class="amts">'+[1,3,5,10].map(function(q){ return '<button class="btn" data-q="'+q+'">'+q+'<br><small style="color:var(--mute)">'+money(g.price_cents*q)+'</small></button>'; }).join('')+'</div><button class="btn" id="sh_close" style="width:100%;margin-top:10px">Not now</button>');
+    var g = game(g0.id)||g0, s = sheet('<h2>Rip again · '+esc(g.name)+'</h2><p>How many packs this time?</p><div class="amts">'+[1,5,10,25].map(function(q){ return '<button class="btn" data-q="'+q+'">'+q+'<br><small style="color:var(--mute)">'+money(g.price_cents*q)+'</small></button>'; }).join('')+'</div><button class="btn" id="sh_close" style="width:100%;margin-top:10px">Not now</button>');
     s.querySelector('#sh_close').onclick = closeSheet;
     s.querySelectorAll('[data-q]').forEach(function(b){ b.onclick = function(){ var q = Number(b.dataset.q); closeSheet(); if(S.me.credits_cents < g.price_cents*q){ if(S.me.is_beta || TEST) testAdd(); else openAddFunds(); return; } Reveal.unlock(); buy(g, q, 'rip'); }; });
   }
@@ -352,7 +361,7 @@
 
   /* ------------------------------------------------------------ my cards */
   function paintCards(m){
-    var pend = S.pulls.filter(function(p){ return p.decision==='pending'; }), kept = S.pulls.filter(function(p){ return p.decision==='kept' && !p.redeem; }), red = S.pulls.filter(function(p){ return p.decision==='kept' && p.redeem; });
+    var pend = S.pulls.filter(function(p){ return p.decision==='pending'; }), kept = S.pulls.filter(function(p){ return p.decision==='kept' && !p.redeem; }), red = S.pulls.filter(function(p){ return p.decision==='kept' && p.redeem && !p.ship_order; });
     var bulk = S.bulk, sellable = pend.concat(kept);
     function due(p){ if(!p.decided_at || p.redeem) return null; var d = Math.floor((Date.now()-new Date(p.decided_at).getTime())/86400000); return d>=30 ? 37-d : null; }   // 30 days stored, then 7 days to choose
     var dueN = kept.filter(function(p){ return due(p)!==null; }).length;
@@ -365,7 +374,8 @@
     if(dueN) h += '<div class="wait" style="border-color:var(--bad);background:rgba(255,93,108,.08)"><div><b>'+dueN+' card'+(dueN===1?' needs':'s need')+' a decision</b><br><small style="color:var(--mute)">Cards can be stored for 30 days. After that you have 7 days to sell them back or request pickup, or they are sold back automatically for credits.</small></div></div>';
     if(sellable.length>1 || bulk) h += bulk ? '<div class="row" style="margin-bottom:10px"><button class="btn" id="bk_all">'+(Object.keys(bulk).length===sellable.length?'Clear all':'Select all')+'</button><button class="btn" id="bk_off">Cancel</button></div>' : '<button class="btn" id="bk_on" style="width:100%;margin-bottom:10px">Sell several at once</button>';
     if(pend.length) h += '<div class="sec"><h2>Choose: keep or sell back</h2>'+pend.map(function(p){ return row(p, bt('good','s',p.id,'Sell +'+money(p.buyback_cents))+bt('','k',p.id,'Keep')); }).join('')+'</div>';
-    h += '<div class="sec"><h2>My cards</h2>'+(kept.length ? kept.map(function(p){ return row(p, (S.me.is_beta?'':bt('gold','r',p.id,'Redeem'))+bt('good','s',p.id,'Sell +'+money(p.buyback_cents))); }).join('')+'<p style="color:var(--mute);font-size:13px;margin:6px 0 0">Cards can be stored here for 30 days. Sell one back for credits, or tap Redeem when you want staff to hand it to you. After 30 days you have 7 more days to choose, then it is sold back automatically.</p>' : '<div class="empty" style="padding:20px">Cards you keep are stored here. You can sell them back or redeem them any time.</div>')+'</div>';
+    h += '<div class="sec"><h2>My cards</h2>'+(kept.length ? kept.map(function(p){ return row(p, (S.me.is_beta?'':bt('gold','r',p.id,'Redeem'))+bt('good','s',p.id,'Sell +'+money(p.buyback_cents))); }).join('')+'<p style="color:var(--mute);font-size:13px;margin:6px 0 0">Cards can be stored here for 30 days. Sell one back for credits, or tap Redeem to have it shipped to you or to pick it up at a show. After 30 days you have 7 more days to choose, then it is sold back automatically.</p>' : '<div class="empty" style="padding:20px">Cards you keep are stored here. You can sell them back or redeem them any time.</div>')+'</div>';
+    if(window.HRX){ if(!S.me.is_beta && HRX.shippable().length>1) h += '<button class="btn" id="mc_ship" style="width:100%;margin-bottom:12px;border-color:var(--gold);color:var(--gold)">Ship several cards in one order</button>'; h += HRX.shipSection(); }
     if(red.length) h += '<div class="sec"><h2>Waiting for staff to hand over</h2>'+red.map(function(p){ return row(p, bt('','x',p.id,'Cancel')); }).join('')+'<p style="color:var(--mute);font-size:13px;margin:6px 0 0">Show this screen at the House of Cards table or shop to collect.</p></div>';
     if(bulk){ var ids = Object.keys(bulk), sum = ids.reduce(function(a, id){ var p = sellable.find(function(x){ return String(x.id)===id; }); return a+(p?p.buyback_cents:0); }, 0);
       h += '<div style="height:70px"></div><div class="buybar"><div><button class="cta" id="bk_go" '+(ids.length?'':'disabled')+'>'+(ids.length?'Sell '+ids.length+' card'+(ids.length===1?'':'s')+' · +'+money(sum):'Tap the cards you want to sell')+'</button></div></div>'; }
@@ -386,9 +396,13 @@
     };
     m.querySelectorAll('[data-s]').forEach(function(b){ b.onclick = async function(){ var p = find(b.dataset.s); if(p.decision==='kept' && !confirm('Sell this card back for '+money(p.buyback_cents)+' in credits?')) return; b.disabled = true; if(await decide(p, 'sell')) toast('Sold for '+money(p.buyback_cents)); refresh(true); }; });
     m.querySelectorAll('[data-k]').forEach(function(b){ b.onclick = async function(){ b.disabled = true; if(await decide(find(b.dataset.k), 'keep')) toast('Stored in My Cards'); refresh(true); }; });
-    function redeem(b, on){ b.onclick = async function(){
-      if(on){ var ok = await new Promise(function(res){ var sh = sheet('<h2>Redeem this card</h2><p>We source each card when you ask for it. Depending on the market and availability it can take <b style="color:var(--ink)">up to 4 weeks</b> from today before your card is ready. We will hand it to you at a House of Cards show.</p><p>You can cancel the request and sell the card back for credits any time before it is handed over.</p><button class="cta" id="rd_go">Request my card</button><button class="btn" id="rd_no" style="width:100%;margin-top:8px">Not now</button>'); sh.querySelector('#rd_go').onclick = function(){ closeSheet(); res(true); }; sh.querySelector('#rd_no').onclick = function(){ closeSheet(); res(false); }; }); if(!ok) return; }
-      b.disabled = true; var r = await rpc('rips_redeem', {p_token:S.token, p_pull:Number(on?b.dataset.r:b.dataset.x), p_on:on}); toast(r && r.ok ? (on?'Requested. It can take up to 4 weeks to source.':'Back in My Cards') : ((r&&r.error)||'Try again.')); refresh(true); }; }
+    async function setRedeem(id, on){ var r = await rpc('rips_redeem', {p_token:S.token, p_pull:Number(id), p_on:on}); toast(r && r.ok ? (on?'Requested. It can take up to 4 weeks to source.':'Back in My Cards') : ((r&&r.error)||'Try again.')); refresh(true); }
+    function redeem(b, on){ b.onclick = function(){
+      if(!on){ b.disabled = true; setRedeem(b.dataset.x, false); return; }
+      var p = S.pulls.find(function(x){ return String(x.id)===b.dataset.r; }); if(!p) return;
+      if(pendingReq()){ toast('Finish or cancel your waiting request first.'); return; }
+      HRX.redeemStart(p, function(){ setRedeem(p.id, true); }); }; }
+    if(window.HRX) HRX.wireShip(m);
     m.querySelectorAll('[data-r]').forEach(function(b){ redeem(b, true); }); m.querySelectorAll('[data-x]').forEach(function(b){ redeem(b, false); });
   }
 
@@ -400,7 +414,7 @@
     var h = '<button class="btn" id="ac_feat" style="width:100%;margin-bottom:12px;border-color:var(--gold);color:var(--gold)">Request a feature</button><div class="sec"><h2>Your account</h2><div style="font-size:20px;font-weight:800">'+esc(S.me.name)+'</div><div style="color:var(--mute)">'+(S.me.is_test?'Staff test account':esc(String(S.me.phone).replace(/^(\d{3})(\d{3})(\d{4})$/, '($1) $2-$3')))+'</div>'+(S.me.is_test ? '' : '<div style="color:var(--mute);display:flex;align-items:center;gap:8px;flex-wrap:wrap">'+(S.me.email ? esc(S.me.email) : '<span style="color:var(--gold)">No email on file</span>')+'<button class="lnkb" id="ac_email">'+(S.me.email?'Change':'Add email')+'</button></div>')+'<div style="font-size:34px;font-weight:900;color:var(--good);margin:10px 0 2px;font-variant-numeric:tabular-nums">'+money(S.me.credits_cents)+'</div><div style="color:var(--mute);font-size:13px;margin-bottom:12px">'+(S.me.is_beta ? 'Beta test money. Not real, and it cannot be cashed out.' : 'Credits never expire.')+'</div>'+
       (!S.me.is_test && S.me.locked_cents>0 ? '<div class="wait" style="border-color:var(--gold);text-align:left"><div><b>'+money(S.me.locked_cents)+' of this is a gift</b><br><small style="color:var(--mute)">Gift credits are spent on packs first and cannot be cashed out. Anything you sell back from the cards you pull is yours to cash out.</small></div></div>' : '')+
       (S.me.is_beta ? '<button class="btn good" id="ac_tadd" style="width:100%">Add test money</button>' :
-       pr ? '<div class="wait"><div class="spin"></div><div style="flex:1"><b>'+(pr.kind==='add'?'Add '+money(pr.amount_cents):'Cash out '+money(pr.amount_cents))+'</b><br><small style="color:var(--mute)">Waiting for staff</small></div><button class="btn bad" id="ac_cancel" style="padding:8px 12px">Cancel</button></div>' : '<div class="row"><button class="btn good" id="ac_add">Add funds</button><button class="btn" id="ac_out">Cash out</button></div>')+'</div>';
+       pr ? '<div class="wait"><div class="spin"></div><div style="flex:1"><b>'+(pr.kind==='ship'?'Shipping payment '+money(pr.amount_cents):pr.kind==='add'?'Add '+money(pr.amount_cents):'Cash out '+money(pr.amount_cents))+'</b><br><small style="color:var(--mute)">Waiting for staff</small></div><button class="btn bad" id="ac_cancel" style="padding:8px 12px">Cancel</button></div>' : '<div class="row"><button class="btn good" id="ac_add">Add funds</button><button class="btn" id="ac_out">Cash out</button></div>')+'</div>';
     if(S.me.is_staff && !TEST) h += '<div class="sec"><h2>Staff demo mode</h2><p style="color:var(--mute);font-size:13px;margin:0 0 10px">Show people how House Rips works. Demo uses pretend money, big hits come up 10 times easier, and nothing you do counts: no stock, no profit, no real cards.</p><button class="btn" id="ac_demo" style="width:100%;border-color:var(--gold);color:var(--gold)">Turn demo mode on</button></div>';
     h += '<div class="sec"><h2>History</h2>'+(S.hist ? (S.hist.ledger.length ? S.hist.ledger.map(function(l){ return '<div class="li"><div class="g"><b>'+esc(KIND[l.kind]||l.kind)+(l.ref && l.kind!=='load' && l.kind!=='cashout' && l.kind!=='fee' ? ' · '+esc(l.ref) : '')+'</b><small>'+new Date(l.created_at).toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'})+(l.method?' · '+esc(l.method):'')+'</small></div><div class="amt '+(l.delta_cents>0?'pos':'neg')+'">'+(l.delta_cents>0?'+':'')+money(l.delta_cents)+'</div></div>'; }).join('') : '<div class="empty" style="padding:20px">Nothing yet.</div>') : '<div class="empty" style="padding:20px">Loading…</div>')+'</div>';
     if(!S.me.is_test) h += '<div class="row"><button class="btn" id="ac_pin">Change PIN</button><button class="btn bad" id="ac_bye">Sign out</button></div>';
@@ -430,6 +444,7 @@
     h += '<div class="sec"><h2>Your link</h2><div style="background:#0b0d14;border:1px dashed var(--gold);border-radius:12px;padding:12px;word-break:break-all;font-size:13px;margin-bottom:10px">'+esc(link)+'</div><div class="row"><button class="btn gold" id="rf_copy">Copy link</button>'+(navigator.share?'<button class="btn" id="rf_share">Share</button>':'')+'</div>'+
       '<div style="text-align:center;margin-top:14px;color:var(--mute);font-size:12px;letter-spacing:1px">OR GIVE THEM YOUR CODE</div><div style="text-align:center;font-size:30px;font-weight:900;letter-spacing:6px">'+esc(r.code)+'</div></div>';
     h += '<div class="sec"><h2>How it works</h2><div class="li"><div class="g"><b>1% of everything they add</b><small style="white-space:normal">Every time someone you referred adds credits, 1% goes into your referral bucks.</small></div></div><div class="li"><div class="g"><b>$5.00 bonus per friend</b><small style="white-space:normal">Paid once, when they have added $25.00 and opened $25.00 of packs.</small></div></div><div class="li"><div class="g"><b>Move it to credits at $2.00</b><small style="white-space:normal">Referral bucks build up here until you move them.</small></div></div></div>';
+    if(window.HRX) h += HRX.sentHtml();
     h += '<div class="sec"><h2>People you referred ('+r.referred.length+')</h2>'+(r.referred.length ? r.referred.map(function(x){ return '<div class="li"><div class="g"><b>'+esc(x.name)+'</b><small>Joined '+new Date(x.joined).toLocaleDateString()+' · '+(x.bonus_paid?'$5.00 bonus earned':'Bonus not earned yet')+'</small></div><div class="amt pos">+'+money(x.earned_cents)+'</div></div>'; }).join('') : '<div class="empty" style="padding:20px">Nobody yet. Send your link to get started.</div>')+'</div>';
     m.innerHTML = h;
     document.getElementById('rf_copy').onclick = async function(){ try{ await navigator.clipboard.writeText(link); toast('Link copied'); }catch(e){ try{ var t = document.createElement('textarea'); t.value = link; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); toast('Link copied'); }catch(e2){ toast('Press and hold the link to copy it'); } } };
@@ -444,13 +459,15 @@
   function cashLink(cents){ return 'https://cash.app/$'+encodeURIComponent(S.cashtag)+'/'+(cents/100).toFixed(2); }
   function myPhone(){ return String(S.me.phone||'').replace(/^(\d{3})(\d{3})(\d{4})$/, '($1) $2-$3'); }
   function waitingHtml(pr){
-    var cash = pr.kind==='add' && pr.via==='cashapp' && S.cashtag;
-    return '<h2>'+(pr.kind==='add'?'Add '+money(pr.amount_cents):'Cash out '+money(pr.amount_cents))+'</h2><p>'+
-      (cash ? 'Send <b style="color:var(--ink)">'+money(pr.amount_cents)+'</b> to <b style="color:var(--ink)">$'+esc(S.cashtag)+'</b> on Cash App and put your phone number <b style="color:var(--ink)">'+esc(myPhone())+'</b> in the note. Your credits are added as soon as staff confirm the payment arrived.'
+    var cash = (pr.kind==='add' || pr.kind==='ship') && pr.via==='cashapp' && S.cashtag, ord = pr.kind==='ship' ? (S.orders||[]).find(function(o){ return o.request_id===pr.id; }) : null;
+    return '<h2>'+(pr.kind==='ship'?'Pay shipping '+money(pr.amount_cents):pr.kind==='add'?'Add '+money(pr.amount_cents):'Cash out '+money(pr.amount_cents))+'</h2><p>'+
+      (pr.kind==='ship' ? 'Send <b style="color:var(--ink)">'+money(pr.amount_cents)+'</b> to <b style="color:var(--ink)">$'+esc(S.cashtag)+'</b> on Cash App. In the Cash App note write <b style="color:var(--ink)">Cards'+(ord?' order '+ord.id:'')+'</b> so we can match your payment. Your order moves to pending shipment as soon as staff confirm it arrived.'
+       : cash ? 'Send <b style="color:var(--ink)">'+money(pr.amount_cents)+'</b> to <b style="color:var(--ink)">$'+esc(S.cashtag)+'</b> on Cash App and put your phone number <b style="color:var(--ink)">'+esc(myPhone())+'</b> in the note. Your credits are added as soon as staff confirm the payment arrived.'
        : pr.kind==='add' ? 'Pay staff at the House of Cards table. Your credits load as soon as they confirm.' : 'Staff will pay you '+money(pr.amount_cents - pr.fee_cents)+' after the '+money(pr.fee_cents)+' fee. Cash outs are paid in person at a show.')+'</p>'+
       (cash ? '<a class="cta cash" id="sh_cash" href="'+esc(cashLink(pr.amount_cents))+'" target="_blank" rel="noopener" style="display:block;text-align:center;text-decoration:none;margin-bottom:12px">Open Cash App</a>' : '')+
       '<div class="wait"><div class="spin"></div><b>'+(cash?'Waiting for staff to confirm your payment…':'Waiting for staff…')+'</b></div><div class="row"><button class="btn bad" id="sh_cancel">Cancel request</button><button class="btn" id="sh_close">Close</button></div>'; }
-  function declined(q){ var s = sheet('<h2>Request declined</h2><p>Staff declined your '+(q.kind==='add'?'add funds':'cash out')+' request for '+money(q.amount_cents)+'.</p>'+(q.deny_reason?'<div class="wait" style="border-color:var(--bad);background:rgba(255,93,108,.08)"><div><b>Reason from staff</b><br>'+esc(q.deny_reason)+'</div></div>':'')+'<button class="btn" id="sh_close" style="width:100%">OK</button>'); s.querySelector('#sh_close').onclick = closeSheet; }
+  function declined(q){ var s = sheet('<h2>Request declined</h2><p>Staff declined your '+(q.kind==='ship'?'shipping payment':q.kind==='add'?'add funds':'cash out')+' request for '+money(q.amount_cents)+'.</p>'+(q.kind==='ship'?' Your cards are back in My Cards.':'')+(q.deny_reason?'<div class="wait" style="border-color:var(--bad);background:rgba(255,93,108,.08)"><div><b>Reason from staff</b><br>'+esc(q.deny_reason)+'</div></div>':'')+'<button class="btn" id="sh_close" style="width:100%">OK</button>'); s.querySelector('#sh_close').onclick = closeSheet; }
+  function showWaiting(){ var p = pendingReq(); if(p) wireWaiting(sheet(waitingHtml(p)), p); }
   function wireWaiting(s, pr){ s.querySelector('#sh_cancel').onclick = async function(){ await rpc('rips_request_cancel', {p_token:S.token, p_req:pr.id}); closeSheet(); refresh(true); }; s.querySelector('#sh_close').onclick = closeSheet; }
   /* Add funds: enter an amount, then pay by Cash App or in person. Staff confirm before credits load. */
   function openAddFunds(){
@@ -545,6 +562,7 @@
     refresh(true).then(function(){ if(!S.me) return; autoSold(); if(!S.me.is_test) cardReturn(); });
   }
   if('serviceWorker' in navigator){ try{ navigator.serviceWorker.register('sw.js', {scope:'./'}); }catch(e){} }
-  window.HR = { S:S, refresh:refresh, rpc:rpc, money:money, esc:esc, toast:toast, sheet:sheet, closeSheet:closeSheet, paint:paint, TEST:TEST };
-  var nl = 0; ['rip.js?v=20261213a', 'battle.js?v=20261213a'].forEach(function(u){ var sc = document.createElement('script'); sc.src = u; sc.onload = sc.onerror = function(){ if(++nl===2) boot(); }; document.body.appendChild(sc); });   // the arena needs HR above, so it loads after this file
+  window.HR = { S:S, refresh:refresh, rpc:rpc, fn:fn, money:money, esc:esc, toast:toast, sheet:sheet, closeSheet:closeSheet, paint:paint, TEST:TEST, cardPhoto:cardPhoto, showWaiting:showWaiting,
+    openGame:function(id){ S.tab = 'packs'; S.game = id; S.qty = 1; S.rv = null; S.flt = 'all'; S.enter = true; paint(); window.scrollTo(0, 0); } };
+  var nl = 0; ['rip.js?v=20261214a', 'battle.js?v=20261214a', 'extras.js?v=20261214a'].forEach(function(u){ var sc = document.createElement('script'); sc.src = u; sc.onload = sc.onerror = function(){ if(++nl===3){ if(window.HRX) HRX.init().then(boot, boot); else boot(); } }; document.body.appendChild(sc); });   // the arena needs HR above, so it loads after this file
 })();

@@ -8,8 +8,44 @@
   function snd(k, a){ try{ if(Snd[k]) Snd[k](a); }catch(e){} }
   function buzz(p){ try{ if(navigator.vibrate) navigator.vibrate(p); }catch(e){} }
   function wait(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
-  function packHtml(h, i){ return '<div class="rx-bp" data-h="'+h+'" style="--h:'+h+';--i:'+(i||0)+'"><div class="top"></div><div class="gap"></div><div class="body"><svg class="bolt" viewBox="0 0 40 200" preserveAspectRatio="none"><path d="M22 0 L10 46 L24 58 L8 112 L26 124 L12 200 L30 200 L34 132 L20 118 L36 62 L22 50 L34 0Z" fill="rgba(255,255,255,.22)"/></svg><img src="logo.svg?v=2" alt="" draggable="false"><b>HOUSE <em>RIPS</em></b><i>RIP</i></div></div>'; }
-  function handHtml(left){ return '<svg viewBox="0 0 200 330"'+(left?' style="transform:scaleX(-1)"':'')+'><g fill="#f0c5a0" stroke="#b98a66" stroke-width="3" stroke-linejoin="round"><rect x="62" y="176" width="86" height="900" rx="38"/><rect x="18" y="118" width="28" height="84" rx="14" transform="rotate(-30 32 160)"/><rect x="50" y="28" width="25" height="100" rx="12.5"/><rect x="78" y="8" width="26" height="118" rx="13"/><rect x="107" y="15" width="26" height="110" rx="13"/><rect x="135" y="42" width="24" height="88" rx="12"/><rect x="44" y="92" width="118" height="126" rx="42"/></g><g fill="none" stroke="#b98a66" stroke-width="2.5" stroke-linecap="round" opacity=".7"><path d="M56 104q7-6 14 0M84 98q7-6 14 0M113 100q7-6 14 0M140 108q6-5 12 0"/></g><g fill="#fbe3cf" stroke="#d9ad8c" stroke-width="1.5"><rect x="54" y="32" width="17" height="18" rx="7"/><rect x="82.5" y="12" width="17" height="19" rx="7"/><rect x="111.5" y="19" width="17" height="19" rx="7"/><rect x="139" y="46" width="16" height="17" rx="7"/></g></svg>'; }
+  /* a foil booster: crimped, ridged ends, the pack's own art under a plastic sheen, name across the bottom */
+  function packHtml(h, i, game){
+    var art = game && game.art_url ? game.art_url : '', nm = game && game.name ? game.name : 'House Rips';
+    return '<div class="rx-bp'+(art?' has-art':'')+'" data-h="'+h+'" style="--h:'+h+';--i:'+(i||0)+'"><div class="ptop"><span class="teeth"></span><span class="ridge"></span><span class="seal"></span></div><div class="gap"></div>'+
+      '<div class="body">'+(art ? '<div class="artw" style="background-image:url(&quot;'+esc(art)+'&quot;)"></div>' : '<div class="artw plain"><img src="logo.svg?v=2" alt="" draggable="false"></div>')+
+      '<div class="tint"></div><div class="foil"></div><div class="wrap"></div><div class="brand"><img src="logo.svg?v=2" alt="" draggable="false"><b>HOUSE <em>RIPS</em></b></div><div class="pname">'+esc(nm)+'</div>'+
+      '<div class="pbot"><span class="seal"></span><span class="ridge"></span><span class="teeth"></span></div></div></div>'; }
+  /* back of a hand reaching up out of a hoodie sleeve; the left hand is the same drawing mirrored */
+  var hid = 0;
+  function handHtml(left){
+    var k = 'rxh'+(++hid), F = [ // finger outline, nail box, knuckle x
+      ['M61 152 C58 112 60 72 65 49 C69 31 92 31 95 49 C99 73 99 114 98 152 Z', [70, 37, 20, 25], 79],
+      ['M98 148 C96 102 97 54 101 29 C104 11 128 11 131 29 C135 55 135 104 134 148 Z', [106, 17, 20, 26], 116],
+      ['M134 150 C133 108 135 64 138 41 C141 24 163 25 166 42 C169 67 169 110 168 150 Z', [142, 30, 19, 25], 151],
+      ['M168 158 C167 126 170 94 173 77 C176 62 194 63 197 78 C200 97 200 130 199 162 Z', [177, 67, 16, 22], 184] ];
+    return '<svg viewBox="0 0 240 420"'+(left?' style="transform:scaleX(-1)"':'')+'><defs>'+
+      '<linearGradient id="'+k+'s" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f9dcc3"/><stop offset=".45" stop-color="#f1c6a4"/><stop offset="1" stop-color="#d49d78"/></linearGradient>'+
+      '<linearGradient id="'+k+'p" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f7d6ba"/><stop offset=".6" stop-color="#eebf9b"/><stop offset="1" stop-color="#cf9670"/></linearGradient>'+
+      '<linearGradient id="'+k+'n" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3ea"/><stop offset="1" stop-color="#f2c4b0"/></linearGradient>'+
+      '<radialGradient id="'+k+'k" cx=".4" cy=".35" r=".7"><stop offset="0" stop-color="#fff" stop-opacity=".45"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>'+
+      '<linearGradient id="'+k+'c" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#2c3350"/><stop offset=".5" stop-color="#1c2136"/><stop offset="1" stop-color="#0e111e"/></linearGradient>'+
+      '<linearGradient id="'+k+'d" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".45"/><stop offset="1" stop-color="#000" stop-opacity="0"/></linearGradient></defs>'+
+      /* sleeve and ribbed cuff */
+      '<path d="M22 352 C22 336 36 330 52 330 L190 330 C206 330 220 336 220 352 L232 1400 L10 1400 Z" fill="url(#'+k+'c)"/>'+
+      '<rect x="46" y="296" width="150" height="46" rx="14" fill="url(#'+k+'c)" stroke="#3a4266" stroke-width="1.5"/>'+
+      '<g stroke="#000" stroke-opacity=".35" stroke-width="2">'+[58,70,82,94,106,118,130,142,154,166,178].map(function(x){ return '<path d="M'+x+' 300V338"/>'; }).join('')+'</g>'+
+      /* wrist, thumb, fingers, back of the hand */
+      '<path d="M70 312 C66 280 64 262 66 244 L180 244 C182 262 180 280 176 312 Z" fill="url(#'+k+'p)"/><rect x="60" y="296" width="124" height="16" fill="url(#'+k+'d)"/>'+
+      '<path d="M66 236 C44 226 24 202 15 174 C9 156 23 141 38 150 C54 160 66 184 80 204 Z" fill="url(#'+k+'s)" stroke="#c18a66" stroke-width="1.2"/>'+
+      '<rect x="19" y="152" width="17" height="22" rx="8" transform="rotate(-32 27 163)" fill="url(#'+k+'n)" stroke="#c9937a" stroke-width="1"/>'+
+      F.map(function(f){ return '<path d="'+f[0]+'" fill="url(#'+k+'s)" stroke="#c18a66" stroke-width="1.2"/>'; }).join('')+
+      '<path d="M58 250 C48 214 46 182 54 160 C60 144 74 136 92 134 L170 136 C190 140 200 156 201 178 C202 208 196 232 186 250 Z" fill="url(#'+k+'p)" stroke="#c18a66" stroke-width="1.2"/>'+
+      /* knuckles, creases, tendons, nails */
+      F.map(function(f){ return '<ellipse cx="'+f[2]+'" cy="150" rx="15" ry="12" fill="url(#'+k+'k)"/>'; }).join('')+
+      '<g fill="none" stroke="#a9704e" stroke-opacity=".5" stroke-width="1.6" stroke-linecap="round">'+F.map(function(f, n){ var x = f[2], y1 = [98, 88, 96, 116][n], y2 = [66, 54, 64, 92][n]; return '<path d="M'+(x-10)+' '+y1+'q10-5 20 0M'+(x-9)+' '+(y1+6)+'q9-4 18 0M'+(x-8)+' '+y2+'q8-4 16 0"/>'; }).join('')+'</g>'+
+      '<g fill="none" stroke="#b07a58" stroke-opacity=".22" stroke-width="3" stroke-linecap="round"><path d="M80 162 C84 196 96 226 108 246M116 160 C118 196 120 224 122 246M150 162 C146 196 140 226 136 246M183 170 C174 200 160 228 150 246"/></g>'+
+      F.map(function(f){ var b = f[1]; return '<rect x="'+b[0]+'" y="'+b[1]+'" width="'+b[2]+'" height="'+b[3]+'" rx="'+(b[2]*.46)+'" fill="url(#'+k+'n)" stroke="#c9937a" stroke-width="1"/><ellipse cx="'+(b[0]+b[2]*.38)+'" cy="'+(b[1]+b[3]*.3)+'" rx="'+(b[2]*.16)+'" ry="'+(b[3]*.2)+'" fill="#fff" opacity=".55"/>'; }).join('')+
+      '</svg>'; }
   function tf(t){ return 'translate('+t.x.toFixed(1)+'px,'+t.y.toFixed(1)+'px) rotate('+t.r+'deg) scale('+t.s+')'; }
   function set(el, t){ el._t = Object.assign({x:0, y:0, r:0, s:1}, el._t||{}, t); el.style.transform = tf(el._t); }
   function mv(el, t, ms, ease){ var from = tf(el._t); el._t = Object.assign({}, el._t, t); var to = tf(el._t); el.style.transform = to; return el.animate([{transform:from},{transform:to}], {duration:ms, easing:ease||'cubic-bezier(.3,.8,.3,1)'}).finished.catch(function(){}); }
@@ -31,7 +67,7 @@
       (async function(){
         /* ---- 1. the endless carousel ---- */
         title('PICK YOUR PACK', 'Swipe through them and tap the one that feels lucky');
-        var car = document.createElement('div'); car.className = 'rx-car'; var one = HUES.map(function(h, i){ return packHtml(h, i); }).join('');
+        var car = document.createElement('div'); car.className = 'rx-car'; var one = HUES.map(function(h, i){ return packHtml(h, i, game); }).join('');
         car.innerHTML = '<div class="rx-track">'+one+one+one+'</div>'; L.appendChild(car);
         var setW = car.scrollWidth/3, drift = true; car.scrollLeft = setW;
         car.addEventListener('scroll', function(){ if(car.scrollLeft<setW*.5) car.scrollLeft += setW; else if(car.scrollLeft>setW*1.5) car.scrollLeft -= setW; });
@@ -40,12 +76,12 @@
         var chosen = await new Promise(function(res){ car.addEventListener('click', function(e){ var p = e.target.closest('.rx-bp'); if(p) res(p); }); });
         snd('pick'); buzz(20); drift = false;
         /* ---- 2. it floats in; slide a finger across to tear it ---- */
-        var cr = chosen.getBoundingClientRect(), lr = L.getBoundingClientRect(), big = add('rx-big', packHtml(chosen.dataset.h, 0));
+        var cr = chosen.getBoundingClientRect(), lr = L.getBoundingClientRect(), big = add('rx-big', packHtml(chosen.dataset.h, 0, game));
         set(big, Object.assign(at(big, cr.left-lr.left+cr.width/2, cr.top-lr.top+cr.height/2), {s:cr.width/big.offsetWidth}));
         car.classList.add('picked'); title('', '');
         await mv(big, Object.assign(at(big, W/2, H*.47), {s:1}), 650, 'cubic-bezier(.2,1.2,.3,1)'); car.remove(); snd('whoosh');
         big.classList.add('float'); title('RIP IT OPEN', 'Slide your finger across the top of the pack');
-        var top = big.querySelector('.top'), gap = big.querySelector('.gap'), p = 0, drag = false, lastTick = 0;
+        var top = big.querySelector('.ptop'), gap = big.querySelector('.gap'), p = 0, drag = false, lastTick = 0;
         var finger = add('', '<div style="font-size:34px;filter:drop-shadow(0 4px 6px #000)">👆</div>'); finger.style.zIndex = 5; finger.style.pointerEvents = 'none';
         set(finger, {x:W/2-big.offsetWidth/2-6, y:H*.47-big.offsetHeight/2+big.offsetHeight*.12});
         var fa = finger.animate([{translate:'0 0', opacity:0},{opacity:1, offset:.15},{opacity:1, offset:.8},{translate:big.offsetWidth+'px 0', opacity:0}], {duration:1700, iterations:Infinity, easing:'ease-in-out'});
